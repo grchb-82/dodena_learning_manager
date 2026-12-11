@@ -45,7 +45,10 @@
           "feedback_adaptive": "Apply feedback to learning plans",
           "feedback_parent_help": "Notify parents if help is requested",
           "feedback_frequency": "Workload question frequency",
-          "feedback_user": "Expected HA user ID for feedback (optional)"
+          "feedback_user": "Expected HA user ID for feedback (optional)",
+          "notify_exam_reminders": "Receive own exam reminders",
+          "notify_after_school": "Receive study plan after school",
+          "notify_evening_summary": "Receive own evening summary"
         },
         "data_description": {
           "homework": "WebUntis sensor with homeworks or original Schulmanager To-do list. Optional only when homework is done at school.",
@@ -111,7 +114,8 @@
           "edit": "Edit child",
           "remove": "Remove child",
           "parents": "Parent devices",
-          "grades": "Manage grades"
+          "grades": "Manage grades",
+          "notifications": "Notifications and summaries"
         }
       },
       "add": {
@@ -176,7 +180,10 @@
           "feedback_adaptive": "Apply feedback to learning plans",
           "feedback_parent_help": "Notify parents if help is requested",
           "feedback_frequency": "Workload question frequency",
-          "feedback_user": "Expected HA user ID for feedback (optional)"
+          "feedback_user": "Expected HA user ID for feedback (optional)",
+          "notify_exam_reminders": "Receive own exam reminders",
+          "notify_after_school": "Receive study plan after school",
+          "notify_evening_summary": "Receive own evening summary"
         },
         "data_description": {
           "homework": "WebUntis sensor with homeworks or original Schulmanager To-do list. Optional only when homework is done at school.",
@@ -303,6 +310,22 @@
       "grade_saved": {
         "title": "Grade book saved",
         "description": "The change was saved. Confirm to return to the grade book."
+      },
+      "notifications": {
+        "title": "Notifications and summaries",
+        "description": "Send times between 16:00 and 20:30. Disable your previous exam reminder automation before enabling these reminders. At most one send attempt per recipient and message type per day.",
+        "data": {
+          "exam_reminders": "Enable exam reminders",
+          "remind_children": "Send exam reminders to children",
+          "remind_parents": "Send combined exam reminders to parents",
+          "reminder_days": "Days before exam (comma separated, 1–21)",
+          "reminder_time": "Reminder time (HH:MM)",
+          "after_school_summary": "Send children their study plan after school",
+          "evening_children": "Send children an evening summary",
+          "evening_parents": "Send parents a combined evening summary",
+          "evening_time": "Evening summary time (HH:MM)",
+          "positive_summary": "Send a positive summary after completed learning work"
+        }
       }
     },
     "error": {
@@ -318,7 +341,8 @@
       "invalid_learning_profile": "Invalid learning profile option.",
       "invalid_subject_levels": "Enter unique subject=G/M/E assignments separated by semicolons or newlines.",
       "invalid_feedback_notify": "Feedback requires a unique, available Mobile App device in the notification recipient field. The device must not be shared with another child or parent.",
-      "invalid_feedback_user": "Expected a 32-character hexadecimal Home Assistant user ID."
+      "invalid_feedback_user": "Expected a 32-character hexadecimal Home Assistant user ID.",
+      "invalid_notification_schedule": "Enter valid times between 16:00 and 20:30 and reminder days from 1 to 21."
     },
     "abort": {
       "single_instance_allowed": "Only one family entry is allowed.",
@@ -333,6 +357,87 @@
       },
       "grade_average": {
         "name": "Grade average"
+      },
+      "last_morning_plan": {
+        "name": "Last morning plan"
+      },
+      "last_afternoon_plan": {
+        "name": "Last afternoon plan"
+      },
+      "last_manual_plan": {
+        "name": "Last manual plan"
+      },
+      "last_feedback_plan": {
+        "name": "Last feedback plan"
+      },
+      "next_plan": {
+        "name": "Next scheduled plan"
+      },
+      "planning_status": {
+        "name": "Planning status",
+        "state": {
+          "not_recorded": "Not recorded",
+          "running": "Running",
+          "ok": "Successful",
+          "partial": "Unconfirmed changes",
+          "error": "Failed",
+          "interrupted": "Interrupted"
+        }
+      },
+      "planning_reason": {
+        "name": "Planning reason",
+        "state": {
+          "allocated": "Study sessions planned",
+          "no_upcoming_exams": "No upcoming exams",
+          "rest_day": "Rest day",
+          "homework_budget_exhausted": "Homework budget exhausted",
+          "insufficient_budget": "Insufficient time",
+          "no_eligible_sessions": "No study sessions required",
+          "task_cleanup_unconfirmed": "Task removal unconfirmed",
+          "task_write_unconfirmed": "Task creation unconfirmed",
+          "source_or_planning_failed": "Source or planning failure",
+          "exam_source_failed": "Exam source failed",
+          "timetable_source_failed": "Timetable source failed",
+          "personal_todo_source_failed": "Personal To-do source failed",
+          "homework_source_failed": "Homework source failed"
+        }
+      },
+      "homework_effort": {
+        "name": "Charged homework effort"
+      },
+      "planned_study": {
+        "name": "Planned study time"
+      },
+      "completed_study": {
+        "name": "Completed study time"
+      },
+      "open_study_tasks": {
+        "name": "Open study tasks"
+      },
+      "upcoming_exams": {
+        "name": "Upcoming exams"
+      },
+      "last_notification": {
+        "name": "Last child notification"
+      },
+      "last_learning_feedback": {
+        "name": "Last learning feedback",
+        "state": {
+          "secure": "Confident",
+          "practice": "Needs practice",
+          "help": "Needs help"
+        }
+      },
+      "last_workload_feedback": {
+        "name": "Last workload feedback",
+        "state": {
+          "under": "Too little",
+          "right": "Just right",
+          "over": "Too much"
+        }
+      },
+      "last_family_notification": {
+        "name": "Last family notification"
       }
     },
     "button": {

@@ -13,7 +13,7 @@ from .planning.budget import school_day
 from .planning.pedagogy import needs_homework_source
 from .planning.daily import active_exams
 from .providers.homework import HomeworkPolicy, assess_homework
-from .task_sync import TaskSync
+from .diagnostics import run_plan
 
 _LOGGER = logging.getLogger(__name__)
 ACTIONS = ("plan_now", "refresh_sources")
@@ -55,27 +55,7 @@ async def refresh(manager, profile, now):
 
 async def plan_now(manager, profile, now, reset_homework=False):
     """Run the normal planner, without consuming scheduled planning slots."""
-    with source_stage("timetable_source_failed"):
-        lessons = await manager.api.calendar(profile["timetable"], now.date(), now.tzinfo, 2)
-        long_day, _ = school_day(lessons, now.date(), now.tzinfo)
-    result = await manager.plan(profile, now, lessons, long_day, reset_homework=reset_homework)
-    # Report actual confirmed items, not merely requested writes.
-    sync = TaskSync(manager.api, manager.store, manager.entry.entry_id, profile)
-    items = await manager.api.todos(profile["todo"], True)
-    confirmed = 0
-    pending = 0
-    for key, record in sync.scoped_records().items():
-        if record.get("completed_on") or record.get("dismissed"):
-            continue
-        item = sync.find(items, key)
-        if item and item["status"] == "needs_action":
-            if str(item.get("due") or record["due"])[:10] <= now.date().isoformat():
-                confirmed += 1
-        elif not item and record.get("attempted") and not record.get("uid") and record["due"] <= now.date().isoformat() and record["exam_day"] >= now.date().isoformat():
-            pending += 1
-    if pending and not confirmed:
-        result["planning_reason"] = "task_write_unconfirmed"
-    return {**result, "confirmed_open_today": confirmed, "unconfirmed_writes": pending}
+    return await run_plan(manager,profile,now,"manual",reset_homework=reset_homework)
 
 
 async def execute(manager, action, child=None, reset_homework=False):

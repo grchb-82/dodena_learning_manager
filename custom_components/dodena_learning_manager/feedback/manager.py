@@ -6,7 +6,8 @@ from copy import deepcopy
 from datetime import time
 from homeassistant.util import dt as dt_util
 from ..task_sync import TaskSync
-from ..planning.budget import school_day
+from ..diagnostics import run_plan, activity, notification_result, family_notification_result
+from ..notifications import parent_targets
 from .history import data_for, prune, can_ask_load, recipient
 from ..providers.companion import feedback_route, response_user
 
@@ -84,6 +85,7 @@ class FeedbackManager:
         if (load_enabled and time(19) <= now.time() < time(20,30) and had_work
                 and self.quota(data, today) and can_ask_load(profile, data, now.date())):
             await self.ask(profile, data, now, "load", {}, "Wie war dein Lernpensum heute? Du kannst ehrlich antworten.")
+        return items
 
     @staticmethod
     def quota(data, today):
@@ -114,6 +116,9 @@ class FeedbackManager:
         except Exception as exc:
             _LOGGER.warning("Feedback notification not confirmed (%s)", type(exc).__name__)
             # Keep the token if delivery succeeded but the response was lost.
+            await notification_result(self.manager,profile,now,"feedback_"+kind,"unconfirmed")
+        else:
+            await notification_result(self.manager,profile,now,"feedback_"+kind,"accepted")
 
     async def on_event(self, event):
         action = event.data.get("action")
@@ -176,13 +181,12 @@ class FeedbackManager:
             else:
                 state["relief_day"] = old_relief
             raise
+        await activity(manager,profile,"Lernfeedback empfangen")
         if adaptive:
             # Feedback may reduce or reshape already planned work at any time,
             # but cannot create extra assignments or consume new time today.
             try:
-                lessons = await manager.api.calendar(profile["timetable"], now.date(), now.tzinfo, 2)
-                long, _ = school_day(lessons, now.date(), now.tzinfo)
-                await manager.plan(profile, now, lessons, long, allow_new=False)
+                await run_plan(manager,profile,now,"feedback",allow_new=False)
             except Exception as exc:
                 # The answer is stored even if a school source is down; retry
                 # through the next normal planning tick rather than asking again.
@@ -191,9 +195,12 @@ class FeedbackManager:
                 await manager.store.save()
                 _LOGGER.warning("Feedback replanning deferred (%s)", type(exc).__name__)
         if answer == "help" and profile.get("feedback_parent_help"):
-            for target in manager.config.get("parents", []):
+            for target in parent_targets(manager):
                 try:
                     await manager.api.notify(target, "DODENA – Lernhilfe",
                                              profile["name"] + " bittet um Unterstützung bei einer Lerneinheit.")
                 except Exception as exc:
                     _LOGGER.warning("Help notification not confirmed (%s)", type(exc).__name__)
+                    await family_notification_result(manager,now,"help","unconfirmed")
+                else:
+                    await family_notification_result(manager,now,"help","accepted")

@@ -1,34 +1,36 @@
-# v0.1.4 – Adaptive Learning and Learner Feedback
+# v0.1.5 – Exam Reminders, Family Summaries and Planning Transparency
 
 ## Fixes
 
-- Stop filling unused study time simply because an exam is approaching.
-- Re-evaluate and remove unnecessary open preparation tasks instead of accumulating overdue study sessions; preserve completed tasks.
-- Keep unresolved task changes from triggering duplicate or excessive assignments.
-- Account for late-observed completions and preserve their study effort.
+- Do not mark a scheduled planning slot complete when task creation or cleanup remains unconfirmed.
+- Distinguish successful empty plans from planning errors and incomplete remote writes.
+- Prevent repeated standard notifications after restarts or ambiguous delivery results, and exclude conflicting child and parent recipients.
+- Preserve notification settings when editing child and parent profiles.
 
-## Adaptive learning planning
+## Exam Reminders
 
-- Use age-specific time guides, per-session durations, maximum daily session counts and spaced repetition intervals.
-- Allow limited additional preparation for exams within seven days on suitable days, with overload protection and no automatic extension on long school days or Sundays.
-- Use reduced weekend allowances and configurable weekly rest days. A day without study tasks is a valid planning result.
-- Consider the actual school-day span and configurable fallback care duration. Full-day school, mixed homework and school-only homework are supported; school-only homework does not require a homework source.
-- Configure school type, class year, G/M/E or upper-secondary learning profiles and subject-specific levels. Learning methods adapt to the selected level without automatically increasing study time.
+- Enable integrated exam reminders at configurable intervals of 1–21 days before exams. The default schedule is 21, 14, 7, 3 and 1 day before an exam at 18:00 local time.
+- Read each child's configured exam calendar directly and use Schulmanager subject information when available.
+- Group each child's reminders into one message and each parent's reminders into one family-wide message.
+- Adapt reminder wording to the learning phase, available feedback and workload without assigning extra study tasks.
 
-## Learner feedback
+## Notifications and Summaries
 
-- Enable optional actionable Companion App notifications after completed learning sessions and optional workload questions.
-- Secure responses reduce upcoming repetition and trigger immediate re-evaluation of existing tasks without filling freed time with replacement assignments.
-- Practice and help responses adapt repetition intervals and learning methods. Optional parent notifications support explicit help requests.
-- Reported overload reduces actual session lengths and the available time guide; repeated overload can be included in the parent summary.
-- Use one-time response tokens, a 24-hour response window, optional HA user binding, a shared limit of two feedback prompts per day and local 90-day history retention.
+- Optional after-school study-plan messages list confirmed managed tasks after afternoon planning.
+- Configure child and parent evening summaries, their send time and optional positive completion summaries.
+- Configure each child's participation in exam reminders, after-school messages and evening summaries independently.
+- Show explicit missing-source notices in late partial family summaries and persist daily notification attempts.
 
-## Configuration and upgrade
+## Planning Diagnostics
 
-- Restart Home Assistant after installing the release, then edit each child's profile to select their school-day model, homework model, educational level and feedback preferences.
-- Flexible planning is the default. Strict planning is available; age/day-specific ceilings also constrain high legacy budget overrides.
-- For interactive feedback, configure a `notify.mobile_app_<device>` action, either as the regular notification target or as the dedicated feedback target. Session and workload questions are opt-in. The existing homework age filter remains configurable per child.
-- Run `dodena_learning_manager.plan_now` to re-evaluate the current day. Use `reset_homework: true` only to correct the charged homework estimate.
-- Planning responses and budget sensors include school duration, the adjusted guide, the flexible ceiling, rest-day and overload information. A missing weekday timetable uses a conservative fallback rather than assuming a day off.
+- Expose morning, afternoon, manual and feedback-triggered planning timestamps, next scheduled slot, status and planning reason.
+- Provide charged homework minutes, confirmed planned and completed study time, open task counts and upcoming exams.
+- Refresh confirmed study progress during normal polling without allocating more work.
+- Expose the latest child and parent notification attempt; optionally enable learning and workload feedback sensors.
+- Add operational Home Assistant activity entries when the logbook service is available.
 
-Time values are conservative planning heuristics, not mandatory homework durations. The integration uses the announced exam content and learner responses rather than inferring mastery of an entire subject.
+## Upgrade Notes
+
+Apply the changed-file archive on top of v0.1.4.2 and restart Home Assistant. Open **Notifications and summaries** in the integration options. Integrated exam reminders and after-school messages are opt-in. Disable the previous external exam-reminder automation before enabling the built-in reminders. Child-specific notification preferences can be edited in each child's configuration.
+
+The default evening summary remains scheduled at 19:00. Reminder and evening times can be configured from 16:00 through 20:30; the existing interactive workload feedback window is separate. A failed or ambiguous standard notification attempt is not automatically repeated that day. A successful Home Assistant action does not guarantee delivery to the phone. Historical date-only planning markers cannot reconstruct earlier exact timestamps. Personal feedback sensors are disabled by default; enable them only when their visibility is appropriate.

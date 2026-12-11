@@ -45,7 +45,10 @@
           "feedback_adaptive": "Lernplanung durch Feedback anpassen",
           "feedback_parent_help": "Eltern bei Hilfewunsch informieren",
           "feedback_frequency": "Häufigkeit der Belastungsabfrage",
-          "feedback_user": "Erwartete HA-Benutzer-ID für Feedback (optional)"
+          "feedback_user": "Erwartete HA-Benutzer-ID für Feedback (optional)",
+          "notify_exam_reminders": "Eigene Prüfungserinnerungen erhalten",
+          "notify_after_school": "Lernplan nach Schulschluss erhalten",
+          "notify_evening_summary": "Eigene Abendzusammenfassung erhalten"
         },
         "data_description": {
           "homework": "WebUntis-Sensor mit homeworks oder originale Schulmanager-To-do-Liste. Nur bei Hausaufgaben in der Schule optional.",
@@ -111,7 +114,8 @@
           "edit": "Kind bearbeiten",
           "remove": "Kind entfernen",
           "parents": "Eltern-Geräte",
-          "grades": "Noten verwalten"
+          "grades": "Noten verwalten",
+          "notifications": "Benachrichtigungen und Zusammenfassungen"
         }
       },
       "add": {
@@ -176,7 +180,10 @@
           "feedback_adaptive": "Lernplanung durch Feedback anpassen",
           "feedback_parent_help": "Eltern bei Hilfewunsch informieren",
           "feedback_frequency": "Häufigkeit der Belastungsabfrage",
-          "feedback_user": "Erwartete HA-Benutzer-ID für Feedback (optional)"
+          "feedback_user": "Erwartete HA-Benutzer-ID für Feedback (optional)",
+          "notify_exam_reminders": "Eigene Prüfungserinnerungen erhalten",
+          "notify_after_school": "Lernplan nach Schulschluss erhalten",
+          "notify_evening_summary": "Eigene Abendzusammenfassung erhalten"
         },
         "data_description": {
           "homework": "WebUntis-Sensor mit homeworks oder originale Schulmanager-To-do-Liste. Nur bei Hausaufgaben in der Schule optional.",
@@ -303,6 +310,22 @@
       "grade_saved": {
         "title": "Notenbuch gespeichert",
         "description": "Die Änderung wurde gespeichert. Bestätige, um zum Notenbuch zurückzukehren."
+      },
+      "notifications": {
+        "title": "Benachrichtigungen und Zusammenfassungen",
+        "description": "Versandzeiten zwischen 16:00 und 20:30 Uhr. Deaktiviere die bisherige Prüfungserinnerungs-Automation, bevor du diese Erinnerungen aktivierst. Pro Empfänger und Nachrichtentyp höchstens ein Versandversuch täglich.",
+        "data": {
+          "exam_reminders": "Prüfungserinnerungen aktivieren",
+          "remind_children": "Kinder an Prüfungen erinnern",
+          "remind_parents": "Zusammengefasste Prüfungserinnerung an Eltern",
+          "reminder_days": "Tage vor der Prüfung (Komma-getrennt, 1–21)",
+          "reminder_time": "Versandzeit der Prüfungserinnerung (HH:MM)",
+          "after_school_summary": "Lernplan nach Schulschluss an Kinder senden",
+          "evening_children": "Abendzusammenfassung an Kinder",
+          "evening_parents": "Gemeinsamer Tagesabschluss an Eltern",
+          "evening_time": "Versandzeit des Tagesabschlusses (HH:MM)",
+          "positive_summary": "Positiver Tagesabschluss nach erledigter Lernarbeit"
+        }
       }
     },
     "error": {
@@ -318,7 +341,8 @@
       "invalid_learning_profile": "Ungültige Lernprofil-Einstellung.",
       "invalid_subject_levels": "Eindeutige Fach=G/M/E-Zuordnungen mit Semikolon oder Zeilenumbruch eingeben.",
       "invalid_feedback_notify": "Feedback benötigt einen eindeutigen, verfügbaren Mobile-App-Empfänger im Benachrichtigungsfeld. Kein anderes Kind oder Elternteil darf dasselbe Gerät verwenden.",
-      "invalid_feedback_user": "Erwartet wird eine 32-stellige hexadezimale Home-Assistant-Benutzer-ID."
+      "invalid_feedback_user": "Erwartet wird eine 32-stellige hexadezimale Home-Assistant-Benutzer-ID.",
+      "invalid_notification_schedule": "Bitte gültige Uhrzeiten zwischen 16:00 und 20:30 und Erinnerungstage von 1 bis 21 eingeben."
     },
     "abort": {
       "single_instance_allowed": "Nur eine Familieninstanz ist erlaubt.",
@@ -333,6 +357,87 @@
       },
       "grade_average": {
         "name": "Notendurchschnitt"
+      },
+      "last_morning_plan": {
+        "name": "Letzte Morgenplanung"
+      },
+      "last_afternoon_plan": {
+        "name": "Letzte Nachmittagsplanung"
+      },
+      "last_manual_plan": {
+        "name": "Letzte manuelle Planung"
+      },
+      "last_feedback_plan": {
+        "name": "Letzte Feedbackplanung"
+      },
+      "next_plan": {
+        "name": "Nächste geplante Lernplanung"
+      },
+      "planning_status": {
+        "name": "Planungsstatus",
+        "state": {
+          "not_recorded": "Noch nicht erfasst",
+          "running": "Läuft",
+          "ok": "Erfolgreich",
+          "partial": "Änderungen nicht bestätigt",
+          "error": "Fehlgeschlagen",
+          "interrupted": "Unterbrochen"
+        }
+      },
+      "planning_reason": {
+        "name": "Planungsgrund",
+        "state": {
+          "allocated": "Lerneinheiten geplant",
+          "no_upcoming_exams": "Keine anstehenden Prüfungen",
+          "rest_day": "Ruhetag",
+          "homework_budget_exhausted": "Hausaufgabenbudget ausgeschöpft",
+          "insufficient_budget": "Zu wenig verfügbare Zeit",
+          "no_eligible_sessions": "Keine Lerneinheit erforderlich",
+          "task_cleanup_unconfirmed": "Aufgabenbereinigung nicht bestätigt",
+          "task_write_unconfirmed": "Aufgabenerstellung nicht bestätigt",
+          "source_or_planning_failed": "Quellen- oder Planungsfehler",
+          "exam_source_failed": "Prüfungsquelle fehlerhaft",
+          "timetable_source_failed": "Stundenplanquelle fehlerhaft",
+          "personal_todo_source_failed": "Persönliche To-do-Liste fehlerhaft",
+          "homework_source_failed": "Hausaufgabenquelle fehlerhaft"
+        }
+      },
+      "homework_effort": {
+        "name": "Angerechneter Hausaufgabenaufwand"
+      },
+      "planned_study": {
+        "name": "Geplante Lernzeit"
+      },
+      "completed_study": {
+        "name": "Absolvierte Lernzeit"
+      },
+      "open_study_tasks": {
+        "name": "Offene Lernaufgaben"
+      },
+      "upcoming_exams": {
+        "name": "Anstehende Prüfungen"
+      },
+      "last_notification": {
+        "name": "Letzte Kinderbenachrichtigung"
+      },
+      "last_learning_feedback": {
+        "name": "Letztes Lernfeedback",
+        "state": {
+          "secure": "Kann ich sicher",
+          "practice": "Muss ich noch üben",
+          "help": "Ich brauche Hilfe"
+        }
+      },
+      "last_workload_feedback": {
+        "name": "Letztes Belastungsfeedback",
+        "state": {
+          "under": "Zu wenig",
+          "right": "Genau richtig",
+          "over": "Zu viel"
+        }
+      },
+      "last_family_notification": {
+        "name": "Letzte Elternbenachrichtigung"
       }
     },
     "button": {

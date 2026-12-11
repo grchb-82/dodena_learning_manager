@@ -1,12 +1,12 @@
 # DODENA Learning Manager
 
-Local, rule-based learning planning for Home Assistant. The integration uses existing school calendars, homework sources, personal To-do lists and notification targets. It creates per-child budget sensors, planning buttons and optional grade sensors, supports opt-in actionable learner feedback, but creates no helpers and does not access school accounts directly.
+Local, rule-based learning planning for Home Assistant. The integration uses existing school calendars, homework sources, personal To-do lists and notification targets. It creates per-child budget and planning diagnostics sensors, planning buttons and optional grade and feedback sensors, supports scheduled family summaries, opt-in exam reminders and actionable learner feedback, but creates no helpers and does not access school accounts directly.
 
 ## Installation
 
 Target platform: Home Assistant Core 2025.12 or newer. Install the WebUntis and/or Schulmanager Online integrations and configure a writable personal To-do list for each child. Local To-do is a suitable choice.
 
-**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.4.2`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
+**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.5`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
 
 **Manual installation:** Copy `custom_components/dodena_learning_manager` to the Home Assistant configuration directory under `custom_components/`, then restart.
 
@@ -59,11 +59,12 @@ Parent targets are comma-separated notify entity IDs or legacy mobile-app action
 | Time | Behavior |
 |---|---|
 | 06:30 | Compute each child's study plan. |
-| 30 min after the last lesson | Replan once, accounting for homework changes and completed work. On days without lessons, replan around 15:30; full-day weekdays after the later of actual lesson end and estimated care end (default around 16:30). The check runs on a five-minute timer; there is no new automatic learning plan after 18:30. |
+| 30 min after the last lesson (not before 11:00) | Replan, accounting for homework changes and completed work. On days without lessons, replan around 15:30; full-day weekdays after the later of actual lesson end and estimated care end (default around 16:30). Optionally send the child a combined list of confirmed open learning tasks after the afternoon plan. The check runs on a five-minute timer; there is no new automatic learning plan after 18:30. |
 | Every 5 min, 07:00–20:30 | When enabled, observe completion of owned tasks for optional feedback. At 19:00–20:30, eligible workload questions may be sent. Accepted replies can trigger immediate re-evaluation at any time, without adding work. |
-| 19:00 | Send open school tasks to the child and a combined family summary to parent devices. No push if there is nothing to report. Unconfirmed sends are retried until 21:00; partial family summaries are allowed after 20:30. |
+| 18:00 (configurable) | Optional grouped exam reminders for children and parent devices on selected days before exams. |
+| 19:00 (configurable) | Send relevant open school tasks to each child and a combined family summary to parent devices. Optional positive summaries after observed study completions. No push if there is nothing to report. Missing sources can be re-read until 21:00; partial family summaries are allowed after 20:30. |
 
-After a restart, missed planning is caught up within the planning window. Evening pushes are caught up only within the evening window. HA's configured time zone is used. There is no midnight job; carryover is resolved during the next planning run.
+After a restart, missed planning is caught up within the planning window. Notifications are caught up only within their configured same-day windows. HA's configured time zone is used. There is no midnight job; carryover is resolved during the next planning run. A notification attempt is persisted before delivery; ambiguous or failed sends are not blindly repeated. The afternoon slot is not marked complete while managed task writes or cleanup remain unconfirmed.
 
 ### Preparation phases
 
@@ -110,7 +111,7 @@ The optional workload question offers **Zu wenig**, **Genau richtig**, or **Zu v
 
 The combined limit is two feedback prompts per day. Only current-day observed completions and eligible learning days trigger prompts. No new feedback prompts are sent outside 07:00–20:30, and unanswered prompts are not repeated. The selected workload frequency is also capped per week. Ordinary evening reminders are separate. A response remains valid for 24 hours; one-time random action IDs, profile/recipient checks and optional user-ID binding protect against duplicate and misdirected replies. Replies use the `mobile_app_notification_action` event. If neither an explicit user ID nor a registration user is available, the action ID is a capability token rather than proof of identity; HA users with access to notification traces/events may see it. Use individual HA accounts and leave the expected ID empty to use the registered user, or set an explicit binding. Pending requests from before this hotfix are invalidated; accepted feedback history is retained. Companion delivery and event user IDs depend on the phone and HA installation.
 
-Feedback is stored locally for 90 days, including on removed profiles while the integration is running; expired pending requests are pruned. Feedback events immediately re-evaluate existing tasks under the same planner lock. The immediate pass never adds work, and after a positive/overload reply to an already planned day, further same-day planning does not fill the freed slots. A reply received before the first normal plan of the day does not suppress valid work for other subjects. If source data is temporarily unavailable, the response is retained and applied on the next successful plan. No external learning service is used. Raw feedback is not published as a sensor. Parent help/overload summaries and notifications can still be visible on phones and in HA history.
+Feedback is stored locally for 90 days, including on removed profiles while the integration is running; expired pending requests are pruned. Feedback events immediately re-evaluate existing tasks under the same planner lock. The immediate pass never adds work, and after a positive/overload reply to an already planned day, further same-day planning does not fill the freed slots. A reply received before the first normal plan of the day does not suppress valid work for other subjects. If source data is temporarily unavailable, the response is retained and applied on the next successful plan. No external learning service is used. The latest learning and workload answers can be shown through opt-in feedback sensors; detailed feedback history remains local. Parent help/overload summaries and notifications can still be visible on phones and in HA history.
 
 ### Manual planning and source refresh
 
@@ -200,4 +201,34 @@ The supplied DODENA icon and light/dark wordmarks are bundled in `brand/` at sta
 
 ## Scope
 
-The existing family-calendar synchronization, homework-copy automations and scheduled exam reminders can continue running alongside the Learning Manager. The manager owns only preparation tasks, optional learner-feedback prompts and the evening summary. It does not write calendar events, sync homework completion back to school systems, measure actual learning duration, or create a custom dashboard card.
+Existing family-calendar synchronization and homework-copy automations can continue running alongside the Learning Manager. The optional built-in exam reminders replace a separate scheduled reminder automation; do not enable both. The manager owns preparation tasks, optional learner-feedback prompts and configured notifications and summaries. It does not write calendar events, sync homework completion back to school systems, measure actual learning duration, or create a custom dashboard card.
+
+
+## Notifications and summaries (v0.1.5)
+
+Upgrade by applying the v0.1.5 changed-file archive **on top of v0.1.4.2**, preserving the repository's existing files and paths. Restart Home Assistant. Open the integration options and choose **Notifications and summaries**.
+
+| Setting | Default |
+| --- | --- |
+| Exam reminders | Off (enable after disabling the old automation) |
+| Remind children / parents | On / on, subject to the main reminder switch |
+| Days before exams | 21, 14, 7, 3, 1 (comma-separated, unique integers 1–21) |
+| Reminder time | 18:00 local |
+| Study plan after school | Off (optional) |
+| Evening summary for children / parents | On / on |
+| Evening summary time | 19:00 local |
+| Positive summary | Off (optional) |
+
+Reminder and evening times accept HH:MM from 16:00 through 20:30. Workload feedback retains its separate 19:00–20:30 window and existing per-child feedback quota. Child profiles can independently opt out of exam reminders, after-school summaries and evening summaries; parental summaries are controlled by the family switches. Existing parent and child notification recipients are reused. Only one standard summary or reminder of each kind per recipient is attempted each day; multiple exams and children are grouped. An existing mobile-app action and its matching notification entity are treated as the same registered device where resolvable. Conflicting child/parent assignments are excluded. There is no attempt to infer members of external generic notify groups; use individual recipients for privacy.
+
+Exam reminders read each child's configured **exam calendar directly**, not the family calendar. Cancelled and duplicate events are filtered, and Schulmanager subject descriptions are used when available. They reflect the current phase, valid learner feedback or overload/rest information; they do not assign extra tasks or force additional study time. Parents receive one grouped reminder per configured device, not one notification per exam. Children only receive their own reminders. No reminder is sent for an empty matching exam list. When a school source is unavailable, the successful child reminders can still be sent; the parent summary waits for complete data until 20:30, then explicitly reports unavailable sources. Messages are bounded in length.
+
+After-school summaries require a confirmed afternoon planning slot and are limited to confirmed, managed open learning tasks due by that day. There is no message when no such work exists. Evening summaries include filtered relevant homework and managed open study tasks; completed study sessions can be counted. Optional positive summaries require actual observed study completion and no relevant open work, not merely an empty school calendar. No separate homework-completion congratulation is inferred from old source records.
+
+Receipts are persisted before sending to avoid repeated pushes on restart or after a timeout. An accepted send means the HA notification action returned successfully, not that the phone displayed the message. An unconfirmed attempt is visible in the diagnostic sensor; it is not retried that day. Empty summaries are considered evaluated for the day, so later-added events will be evaluated on the next eligible day. The old external exam automation must be disabled manually; this integration does not control it or deduplicate messages sent by other automations.
+
+## Planning diagnostics and activity
+
+Each child's device now has timestamps for morning, afternoon, manual and feedback-triggered planning attempts, the next pending scheduled slot, status and reason, charged homework effort, confirmed open study minutes/tasks, completed study minutes, upcoming exams and the last child notification. The family device exposes the last parent-notification attempt. A scheduled slot can be overdue or estimated; it is not a guaranteed future execution time. Historical v0.1.4.2 date-only markers cannot reconstruct exact past timestamps, so those sensors start unknown until actual planning occurs. The next afternoon slot uses the latest timetable read and configured care floor; it is provisional when the timetable is missing.
+
+The status distinguishes successful plans, including legitimately empty plans, unconfirmed task changes, failed input/plan stages and interrupted runs. Plan-derived values are for today's latest recorded plan. Open study task counts and minutes and completed study minutes are refreshed by normal five-minute polling without creating assignments. The values carry snapshot timestamps and a stale flag when progress cannot be confirmed. Charged homework minutes remain estimates from the latest plan; they are not measured time. The two personal feedback sensors are disabled by default; enable them deliberately if other HA users may see the data. Operational activity is added to the HA logbook when its service and the corresponding entity are available. Activity messages contain status codes but no grade values, assignment text or feedback payloads. Parent-notification diagnostics refer to the latest recipient attempt, not a delivery confirmation for all phones.

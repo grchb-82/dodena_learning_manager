@@ -2,19 +2,22 @@
 import asyncio
 import logging
 import json
-from datetime import timedelta, time
+from datetime import datetime, timedelta, time
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.event import async_track_time_interval, async_track_time_change
 from .models import exam_events, source_stage, text, digest
 from .providers.ha import HomeAssistantProvider
 from .providers.homework import HomeworkPolicy, assess_homework, accounted_effort
-from .planning.budget import school_day, school_periods
+from .planning.budget import school_day
 from .planning.pedagogy import day_plan, session_need, allocate_needs, level_for, LEVEL_HINTS, needs_homework_source, home_fraction
 from .feedback.history import latest_for, workload_factor
 from .feedback.manager import FeedbackManager, EVENT
 from .planning.daily import GAP_HINT, active_exams, task_fields, task_key
 from .task_sync import TaskSync
 from .grades.book import prioritize, new_book
+from .diagnostics import afternoon_time, run_plan, activity, notification_result, family_notification_result, refresh_progress
+from .notifications import FamilyNotifications, settings, due, child_target, parent_targets, format_lines
+from .providers.companion import same_target
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,11 +46,14 @@ class LearningManager:
         self.unsubs = []
         self.stopping = False
         self.feedback = FeedbackManager(self)
+        self.notifications = FamilyNotifications(self)
 
     def start(self):
         self.unsubs.append(self.hass.bus.async_listen(EVENT, self.feedback.on_event))
         self.unsubs.append(async_track_time_interval(self.hass,self.tick,timedelta(minutes=5)))
-        for hour,minute in ((6,30),(19,0)):
+        cfg = settings(self.config)
+        times = {(6,30), *(tuple(map(int,cfg[k].split(":"))) for k in ("reminder_time","evening_time"))}
+        for hour,minute in sorted(times):
             self.unsubs.append(async_track_time_change(self.hass,self.tick,hour=hour,minute=minute,second=0))
         self.hass.async_create_task(self.tick(dt_util.now()))
 
@@ -74,7 +80,8 @@ class LearningManager:
                 if self.stopping:
                     return
                 try:
-                    await self.feedback.poll(profile, now)
+                    items = await self.feedback.poll(profile, now)
+                    await refresh_progress(self,profile,now,items)
                 except Exception as exc:
                     _LOGGER.warning("Feedback polling interrupted (%s)", type(exc).__name__)
             if time(6,30) <= now.time() < time(18,30):
@@ -82,22 +89,31 @@ class LearningManager:
                     if self.stopping:
                         break
                     try:
-                        await self.plan_if_due(profile,now)
+                        await self.plan_if_due(profile,dt_util.now())
                     except Exception as exc:
                         # Do not log school content, names, notification text or exceptions carrying them.
                         _LOGGER.warning("Planning skipped or interrupted for profile %s (%s)",profile["id"][:8],type(exc).__name__)
-            if time(19) <= now.time() < time(21) and not self.stopping:
+            now = dt_util.now()
+            if not self.stopping:
+                try:
+                    await self.notifications.tick(now)
+                except Exception as exc:
+                    _LOGGER.warning("Scheduled notification interrupted (%s)",type(exc).__name__)
+            if due(now, settings(self.config)["evening_time"]) and not self.stopping:
                 try:
                     await self.evening(now)
                 except Exception as exc:
                     _LOGGER.warning("Evening summary interrupted (%s)",type(exc).__name__)
 
     async def plan_if_due(self,profile,now):
+        if not time(6,30) <= now.time() < time(18,30):
+            return
         today = now.date()
         key = today.isoformat()
         state = self.store.child(profile)
         # On config changes, replan once without resetting ownership or completion history.
-        fingerprint = digest("pedagogy-v1", json.dumps(profile,sort_keys=True))
+        planning_profile = {k:v for k,v in profile.items() if k not in ("notify_exam_reminders","notify_after_school","notify_evening_summary")}
+        fingerprint = digest("pedagogy-v1", json.dumps(planning_profile,sort_keys=True))
         if state.get("config") != fingerprint:
             state.pop("morning",None)
             state.pop("afternoon",None)
@@ -107,22 +123,36 @@ class LearningManager:
             return
         if not first and now.time() < time(11):
             return
-        lessons = await self.api.calendar(profile["timetable"],today,now.tzinfo,2)
-        long,end = school_day(lessons,today,now.tzinfo)
-        ready = now >= end + timedelta(minutes=30) if end else now.time() >= time(15,30)
-        if profile.get("school_model") == "full" and today.weekday() < 5:
-            # Teaching calendars often omit after-school care. Use actual
-            # start/end when present and the configured full-day care floor.
-            periods = school_periods(lessons,today,now.tzinfo)
-            start = min((s for s,_ in periods), default=now.replace(hour=8,minute=0,second=0,microsecond=0))
-            care_end = start + timedelta(minutes=int(profile.get("fallback_school_minutes",0)) or 480)
-            ready = now >= max(end or start,care_end) + timedelta(minutes=30)
+        try:
+            lessons = await self.api.calendar(profile["timetable"],today,now.tzinfo,2)
+            long,_ = school_day(lessons,today,now.tzinfo)
+            scheduled = afternoon_time(profile,now,lessons)
+        except Exception:
+            diag = state.setdefault("diagnostics",{})
+            diag.update(status="error",trigger="morning" if first else "afternoon",
+                        started=now.isoformat(),reason="timetable_source_failed")
+            diag.pop("result",None)
+            if first or (state.get("next_afternoon","")[:10] == key and now >= datetime.fromisoformat(state["next_afternoon"])):
+                trigger = diag["trigger"]
+                diag.setdefault("last",{})[trigger] = now.isoformat()
+                diag.setdefault("last_status",{})[trigger] = "error"
+            await self.store.save()
+            await activity(self,profile,"Lernplanung fehlgeschlagen: timetable_source_failed")
+            raise
+        if state.get("next_afternoon") != scheduled.isoformat():
+            state["next_afternoon"] = scheduled.isoformat()
+            await self.store.save()
+        ready = now >= scheduled
         if not first and not ready:
             return
-        await self.plan(profile,now,lessons,long)
+        result = await run_plan(self,profile,now,"morning" if first else "afternoon",lessons,long)
+        if result.get("unconfirmed_writes") or result.get("unconfirmed_cleanup"):
+            return  # retry reconciliation in the next scheduled tick
         state["morning"] = key
         if ready:
             state["afternoon"] = key
+            state["diagnostics"]["last"]["afternoon"] = now.isoformat()
+            state["diagnostics"]["last_status"]["afternoon"] = "ok"
         await self.store.save()
 
     async def plan(self,profile,now,lessons,long,reset_homework=False,allow_new=True):
@@ -339,44 +369,88 @@ class LearningManager:
             except Exception as exc:
                 _LOGGER.warning("Old target cleanup deferred (%s)", type(exc).__name__)
 
-    async def open_tasks(self,profile,now):
+    async def open_tasks(self,profile,now,*,with_completion=False):
         today = now.date()
         items = await self.api.todos(profile["todo"])
         sync = TaskSync(self.api,self.store,self.entry.entry_id,profile)
+        if with_completion:
+            await sync.observe(items,today)
         lines = []
+        completed = 0
         for key,record in sync.scoped_records().items():
+            item = sync.find(items,key)
+            if item and item["status"] == "completed" and record.get("completed_on") == today.isoformat():
+                completed += 1
             if record["exam_day"] <= today.isoformat():
                 continue
-            item = sync.find(items,key)
             if item and item["status"] == "needs_action" and str(item.get("due") or record["due"])[:10] <= today.isoformat():
                 lines.append(text(item["summary"]))
         source = await self.api.homework(profile) if needs_homework_source(profile) else []
         homework = assess_homework(profile["provider"],source,items,today,now.tzinfo,HomeworkPolicy.from_profile(profile), evening=True)
         lines.extend("Hausaufgabe: "+h.title for h in homework.items)
-        return lines
+        return (lines,completed) if with_completion else lines
 
-    async def send_once(self,date_key,scope,target,title,message):
-        receipts = self.store.data["sent"].setdefault(date_key,{})
+    def receipt_key(self,date_key,scope,target):
+        receipts = self.store.data["sent"].get(date_key,{})
         key = scope+"|"+target
         if key in receipts:
-            return
-        if message:
-            try:
-                await self.api.notify(target,title,message)
-            except Exception as exc:
-                _LOGGER.warning("Notification not confirmed (%s)",type(exc).__name__)
-                return
-        receipts[key] = True
+            return key
+        prefix = scope+"|"
+        return next((k for k in receipts if k.startswith(prefix) and same_target(self.hass,target,k[len(prefix):])),None)
+
+    def has_receipt(self,date_key,scope,target):
+        return self.receipt_key(date_key,scope,target) is not None
+
+    async def send_once(self,date_key,scope,target,title,message,*,profile=None,now=None):
+        receipts = self.store.data["sent"].setdefault(date_key,{})
+        key = scope+"|"+target
+        existing = self.receipt_key(date_key,scope,target)
+        if existing:
+            return receipts[existing] is True
+        if not message:
+            receipts[key] = True
+            await self.store.save()
+            return True
+        # Claim before remote delivery: an ambiguous timeout must not cause
+        # repeated pushes. Record acceptance separately from device delivery.
+        receipts[key] = "attempted"
+        try:
+            await self.store.save()
+        except Exception:
+            receipts.pop(key,None)
+            raise
+        try:
+            await self.api.notify(target,title,message)
+        except Exception as exc:
+            receipts[key] = "unconfirmed"
+            _LOGGER.warning("Notification not confirmed (%s)",type(exc).__name__)
+        else:
+            receipts[key] = True
         await self.store.save()
+        if profile is not None:
+            await notification_result(self,profile,now or dt_util.now(),("evening" if scope == profile["id"] else scope.split(":")[0]),
+                                      "accepted" if receipts[key] is True else "unconfirmed")
+        elif scope in ("parents","exam_parents"):
+            await family_notification_result(self,now or dt_util.now(),scope,"accepted" if receipts[key] is True else "unconfirmed")
+        return receipts[key] is True
 
     async def evening(self,now):
         today = now.date().isoformat()
         self.store.data["sent"] = {k:v for k,v in self.store.data["sent"].items() if k >= (now.date()-timedelta(days=7)).isoformat()}
+        cfg = settings(self.config)
+        if not (cfg["evening_children"] or cfg["evening_parents"]):
+            return
+        parents = parent_targets(self) if cfg["evening_parents"] else []
+        parents_pending = any(not self.has_receipt(today,"parents",t) for t in parents)
         sections = []
         warnings = []
         failures = []
         cutoff = (now.date()-timedelta(days=6)).isoformat()
         for profile in self.config["children"]:
+            target = child_target(self,profile) if cfg["evening_children"] and profile.get("notify_evening_summary",True) else ""
+            child_pending = bool(target and not self.has_receipt(today,profile["id"],target))
+            if not (child_pending or parents_pending):
+                continue
             state = self.store.data["children"].get(profile["id"],{})
             over_days = {k for k in state.get("overload_days",{}) if k >= cutoff}
             if profile.get("load_feedback"):
@@ -385,43 +459,38 @@ class LearningManager:
             if len(over_days) >= 2:
                 warnings.append((state,profile["name"] + ": Wiederholt hohe Lernbelastung. Entlastung und Prioritäten gemeinsam besprechen."))
             try:
-                lines = await self.open_tasks(profile,now)
+                lines,completed = await self.open_tasks(profile,now,with_completion=True)
             except Exception:
                 failures.append(profile["name"])
                 continue
             body = format_lines(lines, 2800)
-            if lines:
-                parent_budget = max(120, 3100 // max(1, len(self.config["children"])) - 70)
-                sections.append(profile["name"] + ":\n" + format_lines(lines, parent_budget))
-            if profile.get("notify"):
-                await self.send_once(today,profile["id"],profile["notify"],"📚 Heute noch offen",body)
+            if lines or (cfg["positive_summary"] and completed):
+                parent_budget = max(120, 3100 // max(1, len(self.config["children"])) - 100)
+                summary = format_lines(lines, parent_budget) if lines else "Keine berücksichtigten Aufgaben mehr offen."
+                if completed:
+                    summary += f"\nErledigte Lerneinheiten: {completed}"
+                sections.append(profile["name"] + ":\n" + summary)
+            if child_pending:
+                title = "📚 Heute noch offen"
+                if not lines and cfg["positive_summary"] and completed:
+                    title = "📚 Dein Tagesabschluss"
+                    body = "Deine berücksichtigten Aufgaben sind erledigt. Zeit für Erholung!"
+                await self.send_once(today,profile["id"],target,title,body,profile=profile,now=now)
         if failures and now.time() < time(20,30):
             return  # try again for a complete family summary
         if failures:
             sections.append("Daten nicht verfügbar: "+", ".join(failures))
-        for target in self.config.get("parents",[]):
-            receipt = "parents|"+target
-            if receipt in self.store.data["sent"].get(today,{}):
+        for target in parents:
+            if self.has_receipt(today,"parents",target):
                 continue
             # A late workload response can trigger tomorrow's summary. Send at
             # most one overload reminder per child/parent per seven days.
             pending = [(state,line) for state,line in warnings
                        if state.get("overload_notices",{}).get(target,"") < cutoff]
             message = format_lines([line for _,line in pending]+sections,3500,bullet=False)
-            await self.send_once(today,"parents",target,"📚 Schulischer Tagesabschluss",message)
-            if receipt in self.store.data["sent"].get(today,{}) and pending:
+            accepted = await self.send_once(today,"parents",target,"📚 Schulischer Tagesabschluss",message,now=now)
+            if accepted and pending:
                 for state,_ in pending:
                     state.setdefault("overload_notices",{})[target] = today
                 await self.store.save()
 
-
-
-def format_lines(lines,limit,bullet=True):
-    result=[]
-    for index,line in enumerate(lines):
-        value=("• " if bullet else "")+line
-        if len("\n".join(result+[value])) > limit-60:
-            result.append(f"… {len(lines)-index} weitere Einträge; bitte die To-do-Listen prüfen.")
-            break
-        result.append(value)
-    return "\n".join(result)

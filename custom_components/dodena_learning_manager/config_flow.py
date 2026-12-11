@@ -7,6 +7,7 @@ from homeassistant import config_entries
 from homeassistant.helpers import selector
 from homeassistant.util import dt as dt_util
 from .const import DOMAIN, AGE_BANDS, REQUIRED_TODO_FEATURES
+from .notifications import DEFAULTS, settings, validated
 from .planning.budget import age_band
 from .grades.flow import GradeOptionsMixin
 from .providers.homework import AGE_LIMITS, HomeworkPolicy
@@ -103,6 +104,9 @@ def profile_schema(hass,provider,old,identity):
         optional("feedback_parent_help",old.get("feedback_parent_help",False)):bool,
         optional("feedback_frequency",old.get("feedback_frequency","3")):translated_choice("feedback_frequency", ("1","3","7")),
         optional("feedback_user",old.get("feedback_user","")):str,
+        optional("notify_exam_reminders",old.get("notify_exam_reminders",True)):bool,
+        optional("notify_after_school",old.get("notify_after_school",True)):bool,
+        optional("notify_evening_summary",old.get("notify_evening_summary",True)):bool,
     })
 
 
@@ -243,8 +247,8 @@ class FamilyFlow(config_entries.ConfigFlow,domain=DOMAIN):
 class FamilyOptions(GradeOptionsMixin, config_entries.OptionsFlow):
     async def async_step_init(self,user_input=None):
         data=self.config_entry.options or self.config_entry.data
-        self._data={"parents":list(data["parents"]),"children":[dict(p) for p in data["children"]]}
-        return self.async_show_menu(step_id="init",menu_options=["add","edit","remove","parents","grades"])
+        self._data={**data,"parents":list(data["parents"]),"children":[dict(p) for p in data["children"]]}
+        return self.async_show_menu(step_id="init",menu_options=["add","edit","remove","parents","grades","notifications"])
 
     async def async_step_add(self,user_input=None):
         self._old={}
@@ -313,3 +317,17 @@ class FamilyOptions(GradeOptionsMixin, config_entries.OptionsFlow):
                 return self.async_create_entry(title="",data=self._data)
             errors["base"]="invalid_notify"
         return self.async_show_form(step_id="parents",data_schema=parent_schema(self._data["parents"]),errors=errors)
+
+    async def async_step_notifications(self,user_input=None):
+        errors = {}
+        values = settings(self._data)
+        if user_input is not None:
+            try:
+                self._data["notifications"] = validated({**values,**user_input})
+            except ValueError:
+                errors["base"] = "invalid_notification_schedule"
+                values.update(user_input)
+            else:
+                return self.async_create_entry(title="",data=self._data)
+        schema = vol.Schema({optional(key,values[key]):type(default) for key,default in DEFAULTS.items()})
+        return self.async_show_form(step_id="notifications",data_schema=schema,errors=errors)
