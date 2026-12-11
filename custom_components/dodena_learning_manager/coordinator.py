@@ -10,6 +10,7 @@ from .providers.homework import select_homework
 from .planning.budget import school_day, daily_budget
 from .planning.daily import active_exams, allocate, task_fields, task_key
 from .task_sync import TaskSync
+from .grades.book import prioritize, new_book
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -110,6 +111,14 @@ class LearningManager:
         items = await self.api.todos(profile["todo"],True)
         homework = select_homework(profile["provider"],await self.api.homework(profile),items,today,tz,profile.get("include_backlog",False))
         await sync.observe(items,today)
+        await self.cleanup_old_targets(profile, sync)
+        if sync.state.get("spent_day") != iso:
+            sync.state.update(spent_day=iso, spent_sessions={})
+        spent_sessions = sync.state.setdefault("spent_sessions", {})
+        spent_sessions.update({key: r["minutes"] for key, r in sync.scoped_records().items()
+                               if r.get("completed_on") == iso})
+        spent = sum(spent_sessions.values())
+        await self.store.save()
         active = active_exams(exams,today)
         phases = {e.key:p for e,p in active}
         known = {e.key:e for e in exams}
@@ -136,8 +145,9 @@ class LearningManager:
         else:
             sync.state["effort"] = max(effort,sync.state.get("effort",0))
         records = sync.scoped_records()
-        spent = sum(r["minutes"] for r in records.values() if r.get("completed_on")==iso)
-        available = max(0,daily_budget(profile,today,long)-sync.state["effort"]-spent)
+        budget = daily_budget(profile,today,long)
+        sync.state.update(budget_day=iso, budget=budget, long_day=long, budget_timetable=profile["timetable"])
+        available = max(0,budget-sync.state["effort"]-spent)
         candidates = []
         for exam,p in active:
             relevant = [r for r in records.values() if r["exam"]==exam.key and r["phase"]==p]
@@ -145,6 +155,8 @@ class LearningManager:
                 continue
             candidates.append((exam,p))
         # Prioritize the nearest exam while respecting the daily budget.
+        if profile.get("grade_planning", False):
+            candidates = prioritize(candidates, sync.state.get("grade_book", new_book()), today)
         allocations = allocate(candidates,available)
         for exam,p in active:
             related = [(k,r) for k,r in sync.scoped_records().items() if r["exam"]==exam.key and r["phase"]==p]
@@ -169,6 +181,22 @@ class LearningManager:
         sync.state["missing"] = {k:v for k,v in missing.items() if k in live_exam_ids}
         await self.store.save()
 
+    async def cleanup_old_targets(self, profile, sync):
+        """Only remove confirmed open owned tasks from an unassigned old target."""
+        protected = {p[k] for p in self.config["children"] for k in ("todo", "homework", "exams", "timetable")}
+        targets = {r["target"] for r in sync.records.values()} - protected
+        for target in sorted(targets):
+            previous = TaskSync(self.api, self.store, self.entry.entry_id, {**profile, "todo": target})
+            try:
+                for key, record in list(previous.scoped_records().items()):
+                    if not record.get("uid") or record.get("completed_on"):
+                        continue
+                    item = previous.find(await self.api.todos(target, True), key)
+                    if item and item["status"] == "needs_action":
+                        await previous.delete(key, open_only=True)
+            except Exception as exc:
+                _LOGGER.warning("Old target cleanup deferred (%s)", type(exc).__name__)
+
     async def open_tasks(self,profile,now):
         today = now.date()
         items = await self.api.todos(profile["todo"])
@@ -180,7 +208,7 @@ class LearningManager:
             item = sync.find(items,key)
             if item and item["status"] == "needs_action" and str(item.get("due") or record["due"])[:10] <= today.isoformat():
                 lines.append(text(item["summary"]))
-        homework = select_homework(profile["provider"],await self.api.homework(profile),items,today,now.tzinfo,profile.get("include_backlog",False))
+        homework = select_homework(profile["provider"],await self.api.homework(profile),items,today,now.tzinfo,profile.get("include_backlog",False), evening=True)
         lines.extend("Hausaufgabe: "+h.title for h in homework)
         return lines
 

@@ -1,18 +1,22 @@
-# DODENA Learning Manager v0.1.0
+# DODENA Learning Manager v0.1.1 – Grade Book and Learning Planning
 
-Initial release of a local learning planner for Home Assistant.
+## Fixes
 
-## Features
+- Show compatible WebUntis homework sources during setup and explain the expected source type.
+- Include recent Schulmanager homework even when the source has no structured due date.
+- Keep tomorrow’s dated homework out of today’s evening summary.
+- Clean up confirmed open owned tasks after changing a personal To-do list, while protecting other sources and completed tasks.
+- Preserve completed learning effort when exam phases change during the day.
 
-- Configurable profiles for multiple children with optional birthdays and editable age-based study budgets.
-- WebUntis and Schulmanager Online exam, timetable and homework sources.
-- Five exam-preparation phases with subject-aware study sessions and automatic phase transitions.
-- Daily planning based on lesson schedules, homework workload, urgency and available study time, including reduced Sunday budgets.
-- Personal To-do integration with unfinished-session carryover, completion tracking and managed-task cleanup.
-- Evening notifications for each child's outstanding school tasks and a combined family summary for parents.
-- Persistent local state and configurable notification destinations supporting notify entities and legacy mobile app actions.
-- German and English configuration interfaces, HACS metadata and installation documentation.
+## New features
 
-## Installation
+- Enter, edit and delete actual grades per child and subject, with optional exam association and comments.
+- Set target grades, configure assessment weights and retrieve weighted averages, school periods and monthly trends.
+- Optionally prioritize subjects needing support within exam urgency bands, without increasing the daily learning budget.
+- Display automatic age bands and estimated budgets during setup; expose a per-child learning budget sensor and an opt-in grade average sensor.
+- Manage grades through integration options and administrator actions.
+- Include the DODENA graduation-cap icon and light/dark wordmarks for Home Assistant 2026.3 and newer.
 
-Install via HACS as a custom integration or copy the component into `custom_components`. Restart Home Assistant, add DODENA Learning Manager and configure the family profiles. A writable personal To-do list is required for each child.
+## Upgrade
+
+Install via HACS or replace the integration files, then restart Home Assistant. Existing child profiles and local planning data are retained. Grade-based prioritization is opt-in. To display grade summaries on a dashboard, explicitly enable the grade average sensor. Home Assistant Core 2025.12 or newer is supported; local branding requires 2026.3 or newer.

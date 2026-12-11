@@ -1,0 +1,153 @@
+add_grade:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    subject:
+      required: true
+      selector:
+        text: {}
+    date:
+      required: true
+      selector:
+        date: {}
+    kind:
+      required: true
+      selector:
+        select:
+          options:
+          - exam
+          - test
+          - oral
+          - presentation
+          - practical
+          - other
+    grade:
+      required: true
+      selector:
+        text: {}
+    weight:
+      required: false
+      selector:
+        text: {}
+    note:
+      required: false
+      selector:
+        text: {}
+    exam:
+      required: false
+      selector:
+        text: {}
+update_grade:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    subject:
+      required: true
+      selector:
+        text: {}
+    date:
+      required: true
+      selector:
+        date: {}
+    kind:
+      required: true
+      selector:
+        select:
+          options:
+          - exam
+          - test
+          - oral
+          - presentation
+          - practical
+          - other
+    grade:
+      required: true
+      selector:
+        text: {}
+    weight:
+      required: false
+      selector:
+        text: {}
+    note:
+      required: false
+      selector:
+        text: {}
+    exam:
+      required: false
+      selector:
+        text: {}
+    grade_id:
+      required: true
+      selector:
+        text: {}
+delete_grade:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    grade_id:
+      required: true
+      selector:
+        text: {}
+set_target:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    subject:
+      required: true
+      selector:
+        text: {}
+    target:
+      required: true
+      selector:
+        text: {}
+set_weight:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    subject:
+      required: true
+      selector:
+        text: {}
+    kind:
+      required: true
+      selector:
+        select:
+          options:
+          - exam
+          - test
+          - oral
+          - presentation
+          - practical
+          - other
+    weight:
+      required: true
+      selector:
+        text: {}
+get_grades:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    school_year:
+      required: false
+      selector:
+        text: {}
+    half:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 2
+          step: 1
+          mode: box

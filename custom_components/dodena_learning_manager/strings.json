@@ -17,10 +17,8 @@
       },
       "child": {
         "title": "Configure child",
-        "description": "Birthday is optional; the age band is used without it. 0 = automatic time budget. Select a writable personal To-do list.",
+        "description": "Age band: {band}; estimated budget for today without timetable: {budget} min. 0 = automatic. Select separate school sources and a writable personal To-do list.",
         "data": {
-          "name": "Name",
-          "birthday": "Birthday (YYYY-MM-DD, optional)",
           "age_band": "Fallback age band",
           "exams": "Exam calendar",
           "timetable": "Timetable calendar",
@@ -28,7 +26,21 @@
           "todo": "Personal To-do list",
           "notify": "Notify entity or mobile_app action (optional)",
           "budget_override": "Normal daily budget in minutes (0 = automatic)",
-          "include_backlog": "Include old or undated homework without personal list entry"
+          "include_backlog": "Include old or undated homework without personal list entry",
+          "grade_planning": "Use grades to prioritize exam preparation"
+        },
+        "data_description": {
+          "homework": "WebUntis: sensor containing the homeworks list. Schulmanager: original homework To-do list.",
+          "age_band": "Used only without a birthday.",
+          "grade_planning": "Changes priority, never increases the daily budget."
+        }
+      },
+      "identity": {
+        "title": "Child profile",
+        "description": "Enter a birthday to calculate the age band automatically, or leave it empty to choose manually.",
+        "data": {
+          "name": "Name",
+          "birthday": "Birthday (YYYY-MM-DD, optional)"
         }
       }
     },
@@ -55,7 +67,8 @@
           "add": "Add child",
           "edit": "Edit child",
           "remove": "Remove child",
-          "parents": "Parent devices"
+          "parents": "Parent devices",
+          "grades": "Manage grades"
         }
       },
       "add": {
@@ -81,7 +94,7 @@
         "data": {
           "child_id": "Child"
         },
-        "description": "Existing learning tasks are left untouched for safety. Remove them manually if needed."
+        "description": "Existing tasks and grade history are retained."
       },
       "parents": {
         "title": "Parent devices",
@@ -92,10 +105,8 @@
       },
       "child": {
         "title": "Configure child",
-        "description": "Birthday is optional; the age band is used without it. 0 = automatic time budget. Select a writable personal To-do list. Changing the target leaves old tasks in the old list for safety.",
+        "description": "Age band: {band}; estimated budget for today without timetable: {budget} min. 0 = automatic. Select separate school sources and a writable personal To-do list.",
         "data": {
-          "name": "Name",
-          "birthday": "Birthday (YYYY-MM-DD, optional)",
           "age_band": "Fallback age band",
           "exams": "Exam calendar",
           "timetable": "Timetable calendar",
@@ -103,8 +114,113 @@
           "todo": "Personal To-do list",
           "notify": "Notify entity or mobile_app action (optional)",
           "budget_override": "Normal daily budget in minutes (0 = automatic)",
-          "include_backlog": "Include old or undated homework without personal list entry"
+          "include_backlog": "Include old or undated homework without personal list entry",
+          "grade_planning": "Use grades to prioritize exam preparation"
+        },
+        "data_description": {
+          "homework": "WebUntis: sensor containing the homeworks list. Schulmanager: original homework To-do list.",
+          "age_band": "Used only without a birthday.",
+          "grade_planning": "Changes priority, never increases the daily budget."
         }
+      },
+      "identity": {
+        "title": "Child profile",
+        "description": "Enter a birthday to calculate the age band automatically, or leave it empty to choose manually.",
+        "data": {
+          "name": "Name",
+          "birthday": "Birthday (YYYY-MM-DD, optional)"
+        }
+      },
+      "grades": {
+        "title": "Select child",
+        "data": {
+          "child_id": "Child"
+        }
+      },
+      "grade_menu": {
+        "title": "Grade book",
+        "menu_options": {
+          "grade_add": "Add grade",
+          "grade_edit": "Edit grade",
+          "grade_delete": "Delete grade",
+          "grade_target": "Set subject target",
+          "grade_weight": "Set subject weighting",
+          "grade_report": "Grade summary"
+        }
+      },
+      "grade_add": {
+        "title": "Add grade",
+        "data": {
+          "subject": "Subject",
+          "date": "Date (YYYY-MM-DD)",
+          "kind": "Type",
+          "grade": "Grade (1–6)",
+          "weight": "Weight (empty = subject default)",
+          "exam": "Related exam (optional)",
+          "note": "Comment (optional)"
+        },
+        "description": "Types: exam = classwork, test, oral, presentation, practical, other. Use decimal grades such as 2.5."
+      },
+      "grade_edit_form": {
+        "title": "Edit grade",
+        "data": {
+          "subject": "Subject",
+          "date": "Date (YYYY-MM-DD)",
+          "kind": "Type",
+          "grade": "Grade (1–6)",
+          "weight": "Weight (empty = subject default)",
+          "exam": "Related exam (optional)",
+          "note": "Comment (optional)"
+        },
+        "description": "Types: exam = classwork, test, oral, presentation, practical, other. Use decimal grades such as 2.5."
+      },
+      "grade_edit": {
+        "title": "Edit grade",
+        "data": {
+          "grade_id": "Grade"
+        }
+      },
+      "grade_delete": {
+        "title": "Delete grade",
+        "data": {
+          "grade_id": "Grade"
+        }
+      },
+      "grade_confirm": {
+        "title": "Confirm deletion",
+        "data": {
+          "confirm": "Delete selected grade permanently"
+        }
+      },
+      "grade_target": {
+        "title": "Set subject target",
+        "data": {
+          "subject": "Subject",
+          "target": "Target grade (0 = remove)"
+        }
+      },
+      "grade_weight": {
+        "title": "Set subject weighting",
+        "data": {
+          "subject": "Subject",
+          "kind": "Type",
+          "weight": "Weight (0 = reset)"
+        }
+      },
+      "grade_report": {
+        "title": "Select school period",
+        "data": {
+          "school_year": "School year (YYYY/YYYY)",
+          "half": "Half (all = full year)"
+        }
+      },
+      "grade_report_view": {
+        "title": "Grade summary",
+        "description": "Overall average: {average}\n\nSubject: actual / target (count)\n\n{report}"
+      },
+      "grade_saved": {
+        "title": "Grade book saved",
+        "description": "The change was saved. Confirm to return to the grade book."
       }
     },
     "error": {
@@ -115,11 +231,177 @@
       "unsupported_todo": "Target must support creating, editing, removing, due dates and descriptions.",
       "invalid_homework": "Homework source missing or has an invalid format.",
       "invalid_notify": "Unknown or duplicate notification target.",
-      "invalid_calendar": "Calendar source missing."
+      "invalid_calendar": "Calendar source missing.",
+      "invalid_grade": "Invalid grade details or grade book unavailable."
     },
     "abort": {
       "single_instance_allowed": "Only one family entry is allowed.",
-      "no_children": "No children configured."
+      "no_children": "No children configured.",
+      "no_grades": "No matching grade available."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "learning_budget": {
+        "name": "Learning budget"
+      },
+      "grade_average": {
+        "name": "Grade average"
+      }
+    }
+  },
+  "services": {
+    "add_grade": {
+      "name": "Add grade",
+      "description": "Manage the local grade book for a configured child.",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "subject": {
+          "name": "Subject",
+          "description": "Subject"
+        },
+        "date": {
+          "name": "Date",
+          "description": "Date"
+        },
+        "kind": {
+          "name": "Assessment type",
+          "description": "Assessment type"
+        },
+        "grade": {
+          "name": "Actual grade",
+          "description": "Actual grade"
+        },
+        "weight": {
+          "name": "Weight",
+          "description": "Weight"
+        },
+        "note": {
+          "name": "Comment",
+          "description": "Comment"
+        },
+        "exam": {
+          "name": "Related exam",
+          "description": "Related exam"
+        }
+      }
+    },
+    "update_grade": {
+      "name": "Update grade",
+      "description": "Manage the local grade book for a configured child.",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "subject": {
+          "name": "Subject",
+          "description": "Subject"
+        },
+        "date": {
+          "name": "Date",
+          "description": "Date"
+        },
+        "kind": {
+          "name": "Assessment type",
+          "description": "Assessment type"
+        },
+        "grade": {
+          "name": "Actual grade",
+          "description": "Actual grade"
+        },
+        "weight": {
+          "name": "Weight",
+          "description": "Weight"
+        },
+        "note": {
+          "name": "Comment",
+          "description": "Comment"
+        },
+        "exam": {
+          "name": "Related exam",
+          "description": "Related exam"
+        },
+        "grade_id": {
+          "name": "Grade ID",
+          "description": "Grade ID"
+        }
+      }
+    },
+    "delete_grade": {
+      "name": "Delete grade",
+      "description": "Manage the local grade book for a configured child.",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "grade_id": {
+          "name": "Grade ID",
+          "description": "Grade ID"
+        }
+      }
+    },
+    "set_target": {
+      "name": "Set target grade",
+      "description": "Manage the local grade book for a configured child.",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "subject": {
+          "name": "Subject",
+          "description": "Subject"
+        },
+        "target": {
+          "name": "Target grade (0 removes)",
+          "description": "Target grade (0 removes)"
+        }
+      }
+    },
+    "set_weight": {
+      "name": "Set subject weight",
+      "description": "Manage the local grade book for a configured child.",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "subject": {
+          "name": "Subject",
+          "description": "Subject"
+        },
+        "kind": {
+          "name": "Assessment type",
+          "description": "Assessment type"
+        },
+        "weight": {
+          "name": "Weight (0 resets)",
+          "description": "Weight (0 resets)"
+        }
+      }
+    },
+    "get_grades": {
+      "name": "Get grade book",
+      "description": "Manage the local grade book for a configured child.",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "school_year": {
+          "name": "School year (YYYY/YYYY)",
+          "description": "School year (YYYY/YYYY)"
+        },
+        "half": {
+          "name": "Half year",
+          "description": "Half year"
+        }
+      }
     }
   }
 }

@@ -1,16 +1,16 @@
 # DODENA Learning Manager
 
-Local, rule-based learning planning for Home Assistant. The integration uses existing school calendars, homework sources, personal To-do lists and notification targets. It creates no additional entities or helpers and does not access school accounts directly.
+Local, rule-based learning planning for Home Assistant. The integration uses existing school calendars, homework sources, personal To-do lists and notification targets. It creates per-child budget sensors and optional grade sensors but no helpers and does not access school accounts directly.
 
 ## Installation
 
 Target platform: Home Assistant Core 2025.12 or newer. Install the WebUntis and/or Schulmanager Online integrations and configure a writable personal To-do list for each child. Local To-do is a suitable choice.
 
-**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.0`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
+**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.1`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
 
 **Manual installation:** Copy `custom_components/dodena_learning_manager` to the Home Assistant configuration directory under `custom_components/`, then restart.
 
-Go to **Settings → Devices & services → Add integration → DODENA Learning Manager**. Configure the parent devices first, select the school system, then create the first child profile. Open the integration's options to add or edit more children. Options are available in German and English. Generated task and notification content is German in this release.
+Go to **Settings → Devices & services → Add integration → DODENA Learning Manager**. Configure the parent devices first, select the school system, then create the first child profile. Open the integration's options to add or edit more children. Enter the child name and optional birthday first, then select sources. Options are available in German and English. Generated task and notification content is German in this release.
 
 ## Profile configuration
 
@@ -18,7 +18,7 @@ Go to **Settings → Devices & services → Add integration → DODENA Learning 
 |---|---|
 | Name | Child's display name, unique within the family. |
 | Birthday | Optional ISO date (`YYYY-MM-DD`); automatically updates age band. |
-| Age band | Fallback when no birthday is supplied. |
+| Age band | Only shown when no birthday is supplied. |
 | School system | WebUntis or Schulmanager Online. |
 | Exam calendar | Original school exam/works calendar, not a copied family calendar. |
 | Timetable calendar | Original lesson calendar. |
@@ -27,6 +27,7 @@ Go to **Settings → Devices & services → Add integration → DODENA Learning 
 | Notification | A `notify.*` entity or existing `notify.mobile_app_*` action; empty disables child push. |
 | Time budget override | Normal school-day budget in minutes; 0 uses age defaults. Other day types scale proportionally. |
 | Include backlog | Also include old or undated school homework without a corresponding personal list entry. Default off. |
+| Grade planning | Optional: use actual grades and target grades when prioritizing upcoming exams. Default off. |
 
 Parent targets are comma-separated notify entity IDs or legacy mobile-app actions. Do not assign a child's device as a parent target. The integration validates exact identifiers but cannot detect two aliases that refer to the same physical phone.
 
@@ -64,7 +65,46 @@ One budgeted study session per exam per day is planned where possible, using the
 
 These are adjustable planning defaults, not pedagogical limits. A day is long if the last lesson ends at or after 15:00 or the timetable spans at least seven hours. A weekday without lessons conservatively uses the normal weekday budget. Weekends use their own budgets. Cancelled lessons with recognized cancellation words are excluded. The integration estimates homework duration using simple text rules, e.g. signatures 2 min, vocabulary 10 min, worksheets 15 min and essays 30 min. It retains the highest observed remaining homework estimate of the day so that checking off homework does not automatically create extra study time. Completion time is estimated from the scheduled date if a provider does not expose a timestamp. These are estimates, not measured durations.
 
-Dated homework due by tomorrow is considered. Old homework more than seven days overdue and undated homework are excluded by default unless matched to a personal-list entry. The existing homework-copy automations' exact `Untis` and `Schulmanager` ID markers are supported, including the legacy Untis marker. Completion in either matching list suppresses an open homework item. Enable backlog if all old or undated tasks should affect planning. Schulmanager currently does not expose a structured due date in its homework To-do interface; the integration does not treat the date embedded in its title as a due date. Consequently, without a corresponding personal-list entry undated work is excluded unless backlog is enabled. No homework is imported, modified or deleted by this integration.
+Dated homework due by tomorrow is considered for planning. Evening summaries include only tasks due today or earlier, plus eligible undated work. For Schulmanager, a leading `[YYYY-MM-DD]` or `[DD.MM.YYYY]` date in the homework title is treated as a listing date, not a confirmed deadline. Recent listed work is included even without a personal-list match. If an exact personal ID marker provides a unique due date, that date is used when the source has none. Old or undated work without a matching personal entry is excluded by default; enable backlog to include it. Future listing dates are not treated as current work. No homework is imported, modified or deleted by this integration.
+
+## Grade book
+
+Open **Settings → Devices & services → DODENA Learning Manager → Configure → Manage grades**, select a child, then add, edit or delete grades, set a target, configure a subject's weighting or open the grade summary for a school year or half. The grade scale is 1–6, including decimal values (comma or period). The grade date cannot be in the future. Enter the exam title manually or leave it empty; a new classwork grade is linked to a unique same-day matching exam when available. Otherwise the grade is saved without a link. Other assessment types do not require a calendar entry.
+
+Default classwork weight is 2; tests, oral work, presentations, practical work and other grades default to 1. Set a per-subject/per-type weight, or override the weight on an individual grade. A weight of 0 resets a subject/type override; target 0 removes the target. Existing grades without an individual override use the current subject/type weight. Averages are weighted per subject; the overall mean gives each graded subject equal weight. These values are estimates, not official report-card grades.
+
+School periods use fixed defaults: September 1 starts the school year, February 1 starts its second half. Historical grades remain accessible by school year and half. Monthly trends are cumulative weighted subject averages. Target grades and weights apply across years. Known subject abbreviations are normalized; ambiguous exam titles do not receive a grade-based priority adjustment. When enabled in the profile, grades influence priority within exam urgency bands, never increase the daily budget or supersede an exam tomorrow. Without a target, grades worse than 3 receive additional priority. Changes take effect during the next scheduled planning pass.
+
+### Entities and actions
+
+Each child has a device and a learning-budget sensor (minutes, age band, and whether today's timetable was confirmed). Until today's planning runs it shows an estimated normal-day/weekend budget. Enable the **Grade average** sensor manually if you want to display the current school-year average, per-subject targets, counts and trends on a dashboard. It is disabled by default because HA entity states can be visible to other users and stored in Recorder. No private dashboard/card is created. Administrators can use the integration options or these actions under Developer tools → Actions:
+
+| Action | Fields |
+|---|---|
+| `dodena_learning_manager.add_grade` | child, subject, date, kind, grade; optional weight, exam, note |
+| `dodena_learning_manager.update_grade` | same fields plus grade_id (replaces the full record) |
+| `dodena_learning_manager.delete_grade` | child, grade_id |
+| `dodena_learning_manager.set_target` | child, subject, target |
+| `dodena_learning_manager.set_weight` | child, subject, kind, weight |
+| `dodena_learning_manager.get_grades` | child; optional school_year (`2026/2027`) and half (`1` or `2`); returns grade IDs, entries and summaries |
+
+`child` accepts the configured name or stable ID. `kind` is one of `exam`, `test`, `oral`, `presentation`, `practical`, `other`. Example:
+
+```yaml
+action: dodena_learning_manager.add_grade
+data:
+  child: Example child
+  subject: Mathematik
+  date: "2026-12-10"
+  kind: exam
+  grade: "2,5"
+```
+
+All grade actions are admin-only (trusted HA system automations can also call them). Do not expose grade-entry scripts to untrusted users. Individual notes and grades remain in private local integration storage, not sensor attributes. Action data and enabled sensors may still appear in HA logs, traces or history depending on configuration. Removing a child retains its local ledger and grade history; uninstalling the integration removes the private store. Back up HA before an upgrade.
+
+## Branding
+
+The supplied DODENA icon and light/dark wordmarks are bundled in `brand/` at standard and high-resolution sizes. Home Assistant 2026.3+ serves these files locally; older supported versions can run the integration without local branding. The Home Assistant frontend controls the exact logo placement.
 
 ## Safety and data handling
 
@@ -73,9 +113,9 @@ Dated homework due by tomorrow is considered. Old homework more than seven days 
 - Each owned entry has a per-family/per-child marker and a locally persisted task ledger. Updates and deletion require the marker and matching UID; duplicate markers and UID/title collisions stop reconciliation. Do not manually edit the marker.
 - Invalid or unavailable sources abort a child's planning before changes. A different child's planning is attempted independently. A missing future exam must remain absent on a successful read on a later calendar day before its tasks are removed; known expired exams are removed following a successful source read. Shifted exams are identified by their title/start/end, because standard calendar actions do not guarantee a stable exam ID. A shifted exam may have an old and new task temporarily. An upstream integration that incorrectly returns valid but incomplete or empty results on successive days cannot be detected reliably.
 - The ledger and send receipts survive routine restarts. On an ambiguous create result, no blind same-day retry is made. Exactly-once delivery is not guaranteed if a remote write is delayed, HA stops between a push and storing its receipt, or another client edits a list concurrently. A service success is not a phone delivery receipt.
-- When a child profile is removed or its target changes, old list entries are deliberately left in place. Remove the manager's old learning tasks manually if desired; unrelated tasks must not be deleted. Uninstalling removes the integration's private storage but not the To-do entries.
-- No separate sensors, dashboards or helpers are created. Configured birthdays and the task ledger are local HA configuration/storage data, not encrypted by this integration; protect HA access and backups. Pushes go through the selected existing notification system and may be visible on a lock screen.
+- On a target change, confirmed open owned tasks are cleaned up from the old list during planning only if that list is no longer assigned as any child's source or target. Completed, unconfirmed, unavailable or protected entries are retained. Profile removal leaves old entries in place. Uninstalling removes private storage but not To-do entries.
+- No dashboard or helpers are created. Configured birthdays and the task ledger are local HA configuration/storage data, not encrypted by this integration; protect HA access and backups. Pushes go through the selected existing notification system and may be visible on a lock screen.
 
 ## Scope
 
-The existing family-calendar synchronization, homework-copy automations and scheduled exam reminders can continue running alongside the Learning Manager. The manager owns only preparation tasks and the evening summary. It does not write calendar events, sync homework completion back to school systems, measure actual learning duration, or create a dashboard card.
+The existing family-calendar synchronization, homework-copy automations and scheduled exam reminders can continue running alongside the Learning Manager. The manager owns only preparation tasks and the evening summary. It does not write calendar events, sync homework completion back to school systems, measure actual learning duration, or create a custom dashboard card.

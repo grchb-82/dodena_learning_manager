@@ -28,7 +28,7 @@ def school_day(events, today, tz):
 
 
 def daily_budget(profile, today, long):
-    band = age_band(profile.get("birthday"), profile["age_band"], today)
+    band = age_band(profile.get("birthday"), profile.get("age_band", "13-15"), today)
     values = BUDGETS[band]
     index = 3 if today.weekday() == 6 else 2 if today.weekday() == 5 else 1 if long else 0
     override = int(profile.get("budget_override", 0))

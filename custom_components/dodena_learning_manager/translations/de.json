@@ -17,10 +17,8 @@
       },
       "child": {
         "title": "Kind konfigurieren",
-        "description": "Geburtsdatum ist optional. Ohne Datum gilt die Altersgruppe. 0 = automatisches Lernzeitbudget. Die Zielliste muss eine beschreibbare persönliche Liste sein.",
+        "description": "Altersgruppe: {band}; geschätztes heutiges Budget ohne Stundenplan: {budget} min. 0 = automatisch. Getrennte Schulquellen und eine beschreibbare persönliche To-do-Liste wählen.",
         "data": {
-          "name": "Name",
-          "birthday": "Geburtsdatum (JJJJ-MM-TT, optional)",
           "age_band": "Altersgruppe ohne Geburtsdatum",
           "exams": "Prüfungskalender / Arbeiten",
           "timetable": "Stundenplan-Kalender",
@@ -28,7 +26,21 @@
           "todo": "Persönliche To-do-Liste",
           "notify": "Push-Entität oder mobile_app-Aktion (optional)",
           "budget_override": "Normales Tagesbudget in Minuten (0 = automatisch)",
-          "include_backlog": "Auch undatierte / alte Hausaufgaben ohne persönlichen Eintrag berücksichtigen"
+          "include_backlog": "Auch undatierte / alte Hausaufgaben ohne persönlichen Eintrag berücksichtigen",
+          "grade_planning": "Noten bei der Prüfungsvorbereitung berücksichtigen"
+        },
+        "data_description": {
+          "homework": "WebUntis: Sensor mit dem Attribut homeworks. Schulmanager: originale Hausaufgaben-To-do-Liste.",
+          "age_band": "Nur ohne Geburtsdatum verwendet.",
+          "grade_planning": "Ändert die Priorität, erhöht niemals das Tagesbudget."
+        }
+      },
+      "identity": {
+        "title": "Kind – Stammdaten",
+        "description": "Geburtsdatum für automatische Altersgruppe eingeben oder leer lassen, um die Altersgruppe manuell auszuwählen.",
+        "data": {
+          "name": "Name",
+          "birthday": "Geburtsdatum (JJJJ-MM-TT, optional)"
         }
       }
     },
@@ -55,7 +67,8 @@
           "add": "Kind hinzufügen",
           "edit": "Kind bearbeiten",
           "remove": "Kind entfernen",
-          "parents": "Eltern-Geräte"
+          "parents": "Eltern-Geräte",
+          "grades": "Noten verwalten"
         }
       },
       "add": {
@@ -81,7 +94,7 @@
         "data": {
           "child_id": "Kind"
         },
-        "description": "Vorhandene Lernaufgaben bleiben aus Sicherheitsgründen in der persönlichen Liste. Bei Bedarf vorher manuell entfernen."
+        "description": "Bestehende Aufgaben und Notenhistorie bleiben erhalten."
       },
       "parents": {
         "title": "Eltern-Geräte",
@@ -92,10 +105,8 @@
       },
       "child": {
         "title": "Kind konfigurieren",
-        "description": "Geburtsdatum ist optional. Ohne Datum gilt die Altersgruppe. 0 = automatisches Lernzeitbudget. Die Zielliste muss eine beschreibbare persönliche Liste sein. Beim Wechsel der Zielliste bleiben bisherige Aufgaben aus Sicherheitsgründen in der alten Liste.",
+        "description": "Altersgruppe: {band}; geschätztes heutiges Budget ohne Stundenplan: {budget} min. 0 = automatisch. Getrennte Schulquellen und eine beschreibbare persönliche To-do-Liste wählen.",
         "data": {
-          "name": "Name",
-          "birthday": "Geburtsdatum (JJJJ-MM-TT, optional)",
           "age_band": "Altersgruppe ohne Geburtsdatum",
           "exams": "Prüfungskalender / Arbeiten",
           "timetable": "Stundenplan-Kalender",
@@ -103,8 +114,113 @@
           "todo": "Persönliche To-do-Liste",
           "notify": "Push-Entität oder mobile_app-Aktion (optional)",
           "budget_override": "Normales Tagesbudget in Minuten (0 = automatisch)",
-          "include_backlog": "Auch undatierte / alte Hausaufgaben ohne persönlichen Eintrag berücksichtigen"
+          "include_backlog": "Auch undatierte / alte Hausaufgaben ohne persönlichen Eintrag berücksichtigen",
+          "grade_planning": "Noten bei der Prüfungsvorbereitung berücksichtigen"
+        },
+        "data_description": {
+          "homework": "WebUntis: Sensor mit dem Attribut homeworks. Schulmanager: originale Hausaufgaben-To-do-Liste.",
+          "age_band": "Nur ohne Geburtsdatum verwendet.",
+          "grade_planning": "Ändert die Priorität, erhöht niemals das Tagesbudget."
         }
+      },
+      "identity": {
+        "title": "Kind – Stammdaten",
+        "description": "Geburtsdatum für automatische Altersgruppe eingeben oder leer lassen, um die Altersgruppe manuell auszuwählen.",
+        "data": {
+          "name": "Name",
+          "birthday": "Geburtsdatum (JJJJ-MM-TT, optional)"
+        }
+      },
+      "grades": {
+        "title": "Kind auswählen",
+        "data": {
+          "child_id": "Kind"
+        }
+      },
+      "grade_menu": {
+        "title": "Notenbuch",
+        "menu_options": {
+          "grade_add": "Note eintragen",
+          "grade_edit": "Note bearbeiten",
+          "grade_delete": "Note löschen",
+          "grade_target": "Soll-Note festlegen",
+          "grade_weight": "Fachgewichtung festlegen",
+          "grade_report": "Notenspiegel"
+        }
+      },
+      "grade_add": {
+        "title": "Note eintragen",
+        "data": {
+          "subject": "Fach",
+          "date": "Datum (JJJJ-MM-TT)",
+          "kind": "Leistungsart",
+          "grade": "Ist-Note (1–6)",
+          "weight": "Gewichtung (leer = Fachstandard)",
+          "exam": "Zugehörige Prüfung (optional)",
+          "note": "Bemerkung (optional)"
+        },
+        "description": "Leistungsarten: exam = Klassenarbeit, test = Test, oral = mündlich, presentation = Referat, practical = praktisch, other = sonstige. Dezimalnoten wie 2,5 sind möglich."
+      },
+      "grade_edit_form": {
+        "title": "Note bearbeiten",
+        "data": {
+          "subject": "Fach",
+          "date": "Datum (JJJJ-MM-TT)",
+          "kind": "Leistungsart",
+          "grade": "Ist-Note (1–6)",
+          "weight": "Gewichtung (leer = Fachstandard)",
+          "exam": "Zugehörige Prüfung (optional)",
+          "note": "Bemerkung (optional)"
+        },
+        "description": "Leistungsarten: exam = Klassenarbeit, test = Test, oral = mündlich, presentation = Referat, practical = praktisch, other = sonstige. Dezimalnoten wie 2,5 sind möglich."
+      },
+      "grade_edit": {
+        "title": "Note bearbeiten",
+        "data": {
+          "grade_id": "Note"
+        }
+      },
+      "grade_delete": {
+        "title": "Note löschen",
+        "data": {
+          "grade_id": "Note"
+        }
+      },
+      "grade_confirm": {
+        "title": "Löschen bestätigen",
+        "data": {
+          "confirm": "Gewählte Note endgültig löschen"
+        }
+      },
+      "grade_target": {
+        "title": "Soll-Note festlegen",
+        "data": {
+          "subject": "Fach",
+          "target": "Soll-Note (0 = entfernen)"
+        }
+      },
+      "grade_weight": {
+        "title": "Fachgewichtung festlegen",
+        "data": {
+          "subject": "Fach",
+          "kind": "Leistungsart",
+          "weight": "Gewichtung (0 = zurücksetzen)"
+        }
+      },
+      "grade_report": {
+        "title": "Schulzeitraum auswählen",
+        "data": {
+          "school_year": "Schuljahr (JJJJ/JJJJ)",
+          "half": "Halbjahr (all = ganzes Jahr)"
+        }
+      },
+      "grade_report_view": {
+        "title": "Notenspiegel",
+        "description": "Gesamtdurchschnitt: {average}\n\nFach: Ist / Soll (Anzahl)\n\n{report}"
+      },
+      "grade_saved": {
+        "title": "Notenbuch gespeichert",
+        "description": "Die Änderung wurde gespeichert. Bestätige, um zum Notenbuch zurückzukehren."
       }
     },
     "error": {
@@ -115,11 +231,177 @@
       "unsupported_todo": "Die Zielliste benötigt Erstellen, Ändern, Löschen, Fälligkeitsdatum und Beschreibung.",
       "invalid_homework": "Hausaufgabenquelle fehlt oder liefert nicht das erwartete Format.",
       "invalid_notify": "Unbekannter oder doppelt zugeordneter Push-Empfänger.",
-      "invalid_calendar": "Kalenderquelle fehlt."
+      "invalid_calendar": "Kalenderquelle fehlt.",
+      "invalid_grade": "Ungültige Notenangaben oder Notenbuch nicht verfügbar."
     },
     "abort": {
       "single_instance_allowed": "Nur eine Familieninstanz ist erlaubt.",
-      "no_children": "Keine Kinder vorhanden."
+      "no_children": "Keine Kinder vorhanden.",
+      "no_grades": "Keine passende Note vorhanden."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "learning_budget": {
+        "name": "Lernbudget"
+      },
+      "grade_average": {
+        "name": "Notendurchschnitt"
+      }
+    }
+  },
+  "services": {
+    "add_grade": {
+      "name": "Note hinzufügen",
+      "description": "Lokales Notenbuch eines konfigurierten Kindes verwalten.",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "subject": {
+          "name": "Fach",
+          "description": "Fach"
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Datum"
+        },
+        "kind": {
+          "name": "Leistungsart",
+          "description": "Leistungsart"
+        },
+        "grade": {
+          "name": "Ist-Note",
+          "description": "Ist-Note"
+        },
+        "weight": {
+          "name": "Gewichtung",
+          "description": "Gewichtung"
+        },
+        "note": {
+          "name": "Bemerkung",
+          "description": "Bemerkung"
+        },
+        "exam": {
+          "name": "Zugehörige Prüfung",
+          "description": "Zugehörige Prüfung"
+        }
+      }
+    },
+    "update_grade": {
+      "name": "Note bearbeiten",
+      "description": "Lokales Notenbuch eines konfigurierten Kindes verwalten.",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "subject": {
+          "name": "Fach",
+          "description": "Fach"
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Datum"
+        },
+        "kind": {
+          "name": "Leistungsart",
+          "description": "Leistungsart"
+        },
+        "grade": {
+          "name": "Ist-Note",
+          "description": "Ist-Note"
+        },
+        "weight": {
+          "name": "Gewichtung",
+          "description": "Gewichtung"
+        },
+        "note": {
+          "name": "Bemerkung",
+          "description": "Bemerkung"
+        },
+        "exam": {
+          "name": "Zugehörige Prüfung",
+          "description": "Zugehörige Prüfung"
+        },
+        "grade_id": {
+          "name": "Noten-ID",
+          "description": "Noten-ID"
+        }
+      }
+    },
+    "delete_grade": {
+      "name": "Note löschen",
+      "description": "Lokales Notenbuch eines konfigurierten Kindes verwalten.",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "grade_id": {
+          "name": "Noten-ID",
+          "description": "Noten-ID"
+        }
+      }
+    },
+    "set_target": {
+      "name": "Soll-Note setzen",
+      "description": "Lokales Notenbuch eines konfigurierten Kindes verwalten.",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "subject": {
+          "name": "Fach",
+          "description": "Fach"
+        },
+        "target": {
+          "name": "Soll-Note (0 entfernt)",
+          "description": "Soll-Note (0 entfernt)"
+        }
+      }
+    },
+    "set_weight": {
+      "name": "Fachgewichtung setzen",
+      "description": "Lokales Notenbuch eines konfigurierten Kindes verwalten.",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "subject": {
+          "name": "Fach",
+          "description": "Fach"
+        },
+        "kind": {
+          "name": "Leistungsart",
+          "description": "Leistungsart"
+        },
+        "weight": {
+          "name": "Gewichtung (0 setzt zurück)",
+          "description": "Gewichtung (0 setzt zurück)"
+        }
+      }
+    },
+    "get_grades": {
+      "name": "Notenbuch abrufen",
+      "description": "Lokales Notenbuch eines konfigurierten Kindes verwalten.",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "school_year": {
+          "name": "Schuljahr (JJJJ/JJJJ)",
+          "description": "Schuljahr (JJJJ/JJJJ)"
+        },
+        "half": {
+          "name": "Halbjahr",
+          "description": "Halbjahr"
+        }
+      }
     }
   }
 }

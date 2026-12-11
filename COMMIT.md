@@ -1,13 +1,12 @@
 # Commit title
 
-feat: introduce DODENA Learning Manager v0.1.0
+Add grade management and refine learning plans for v0.1.1
 
 # Commit body
 
-- Add configurable family profiles with optional birthdays, age groups, school sources, personal To-do lists and notification targets.
-- Support WebUntis and Schulmanager Online through Home Assistant entities.
-- Generate phase-based study sessions using age-adjusted budgets, timetable information and estimated homework effort.
-- Carry unfinished study sessions forward and reconcile managed tasks across preparation phases.
-- Deliver daily child-specific and combined parent summaries at 19:00.
-- Persist task ownership, completion history and notification receipts locally.
-- Include HACS metadata and German/English configuration flows.
+- Filter WebUntis homework sources and clarify child setup with automatic age bands.
+- Include recent Schulmanager homework and exclude tomorrow’s dated homework from evening summaries.
+- Reconcile confirmed open tasks after personal-list changes and preserve daily learning effort.
+- Add local grade books, assessment weights, target grades, school periods and grade-based exam prioritization.
+- Provide grade management forms, administrator actions and child budget and grade sensors.
+- Bundle DODENA icons and light/dark branding.

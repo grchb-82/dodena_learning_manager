@@ -100,12 +100,14 @@ class TaskSync:
                 record["uid"] = confirmed["uid"]
                 await self.store.save()
 
-    async def delete(self,key):
+    async def delete(self,key,open_only=False):
         record = self.records[key]
         if record["target"] != self.target:
             return
         item = self.find(await self.api.todos(self.target,True),key)
         if item:
+            if open_only and item["status"] != "needs_action":
+                return
             await self.api.remove(self.target,item["uid"])
             if self.find(await self.api.todos(self.target,True),key):
                 return  # remote list hasn't confirmed deletion yet
