@@ -70,7 +70,7 @@
           "feedback_adaptive": "Sicher-Rückmeldung reduziert weitere Wiederholungen; Belastungsfeedback kann den Zeitrahmen verkleinern. Keine automatische Mehrarbeit nach einer Antwort.",
           "feedback_parent_help": "Nur bei ausdrücklich gewünschter Hilfe durch das Kind.",
           "feedback_frequency": "Die gemeinsame Grenze von zwei Lern-/Belastungsfragen pro Tag gilt weiterhin.",
-          "feedback_notify": "notify.mobile_app_<Gerät> eingeben; leer = normaler Push-Empfänger, falls dieser eine solche Aktion ist.",
+          "feedback_notify": "Companion-App-Aktion eingeben, z. B. notify.mobile_app_beispielgeraet; leer = normaler Push-Empfänger, falls dieser eine solche Aktion ist.",
           "feedback_user": "Empfohlen: Antworten an die Home-Assistant-Benutzer-ID des Kindes binden (32 Hex-Zeichen). Leer = nur einmalig gültige Antwortkennung.",
           "budget_override": "0 = automatisch. Kann den Richtwert reduzieren; hohe Werte umgehen die alters- und tagesabhängige Belastungsgrenze nicht."
         }
@@ -95,7 +95,7 @@
       "invalid_calendar": "Kalenderquelle fehlt.",
       "invalid_learning_profile": "Ungültige Lernprofil-Einstellung.",
       "invalid_subject_levels": "Eindeutige Fach=G/M/E-Zuordnungen mit Semikolon oder Zeilenumbruch eingeben.",
-      "invalid_feedback_notify": "Feedback benötigt eine eindeutige verfügbare notify.mobile_app_<Gerät>-Aktion, keinen Eltern-Empfänger.",
+      "invalid_feedback_notify": "Feedback benötigt eine eindeutige verfügbare Companion-App-Aktion (z. B. notify.mobile_app_beispielgeraet), keinen Eltern-Empfänger.",
       "invalid_feedback_user": "Erwartet wird eine 32-stellige hexadezimale Home-Assistant-Benutzer-ID."
     },
     "abort": {
@@ -202,7 +202,7 @@
           "feedback_adaptive": "Sicher-Rückmeldung reduziert weitere Wiederholungen; Belastungsfeedback kann den Zeitrahmen verkleinern. Keine automatische Mehrarbeit nach einer Antwort.",
           "feedback_parent_help": "Nur bei ausdrücklich gewünschter Hilfe durch das Kind.",
           "feedback_frequency": "Die gemeinsame Grenze von zwei Lern-/Belastungsfragen pro Tag gilt weiterhin.",
-          "feedback_notify": "notify.mobile_app_<Gerät> eingeben; leer = normaler Push-Empfänger, falls dieser eine solche Aktion ist.",
+          "feedback_notify": "Companion-App-Aktion eingeben, z. B. notify.mobile_app_beispielgeraet; leer = normaler Push-Empfänger, falls dieser eine solche Aktion ist.",
           "feedback_user": "Empfohlen: Antworten an die Home-Assistant-Benutzer-ID des Kindes binden (32 Hex-Zeichen). Leer = nur einmalig gültige Antwortkennung.",
           "budget_override": "0 = automatisch. Kann den Richtwert reduzieren; hohe Werte umgehen die alters- und tagesabhängige Belastungsgrenze nicht."
         }
@@ -319,7 +319,7 @@
       "invalid_grade": "Ungültige Notenangaben oder Notenbuch nicht verfügbar.",
       "invalid_learning_profile": "Ungültige Lernprofil-Einstellung.",
       "invalid_subject_levels": "Eindeutige Fach=G/M/E-Zuordnungen mit Semikolon oder Zeilenumbruch eingeben.",
-      "invalid_feedback_notify": "Feedback benötigt eine eindeutige verfügbare notify.mobile_app_<Gerät>-Aktion, keinen Eltern-Empfänger.",
+      "invalid_feedback_notify": "Feedback benötigt eine eindeutige verfügbare Companion-App-Aktion (z. B. notify.mobile_app_beispielgeraet), keinen Eltern-Empfänger.",
       "invalid_feedback_user": "Erwartet wird eine 32-stellige hexadezimale Home-Assistant-Benutzer-ID."
     },
     "abort": {
