@@ -26,13 +26,18 @@
           "todo": "Persönliche To-do-Liste",
           "notify": "Push-Entität oder mobile_app-Aktion (optional)",
           "budget_override": "Normales Tagesbudget in Minuten (0 = automatisch)",
-          "include_backlog": "Auch undatierte / alte Hausaufgaben ohne persönlichen Eintrag berücksichtigen",
-          "grade_planning": "Noten bei der Prüfungsvorbereitung berücksichtigen"
+          "grade_planning": "Noten bei der Prüfungsvorbereitung berücksichtigen",
+          "deduct_homework": "Hausaufgaben vom Lernbudget abziehen",
+          "homework_max_age": "Maximales Alter (Tage) überfälliger Hausaufgaben",
+          "include_undated": "Undatierte Hausaufgaben berücksichtigen"
         },
         "data_description": {
           "homework": "WebUntis: Sensor mit dem Attribut homeworks. Schulmanager: originale Hausaufgaben-To-do-Liste.",
           "age_band": "Nur ohne Geburtsdatum verwendet.",
-          "grade_planning": "Ändert die Priorität, erhöht niemals das Tagesbudget."
+          "grade_planning": "Ändert die Priorität, erhöht niemals das Tagesbudget.",
+          "deduct_homework": "Nur Zeitabzug; Hausaufgaben bleiben in der Abendübersicht sichtbar, wenn sie den Filtern entsprechen.",
+          "homework_max_age": "0 = nur aktuelle, all = unbegrenzt. 7 = Standard. Gilt auch bei persönlichen Kopien; morgen fällige Aufgaben zählen zur Planung.",
+          "include_undated": "Ohne originales Fälligkeits- oder Listendatum; persönliche Kopien heben den Filter nicht auf."
         }
       },
       "identity": {
@@ -114,13 +119,18 @@
           "todo": "Persönliche To-do-Liste",
           "notify": "Push-Entität oder mobile_app-Aktion (optional)",
           "budget_override": "Normales Tagesbudget in Minuten (0 = automatisch)",
-          "include_backlog": "Auch undatierte / alte Hausaufgaben ohne persönlichen Eintrag berücksichtigen",
-          "grade_planning": "Noten bei der Prüfungsvorbereitung berücksichtigen"
+          "grade_planning": "Noten bei der Prüfungsvorbereitung berücksichtigen",
+          "deduct_homework": "Hausaufgaben vom Lernbudget abziehen",
+          "homework_max_age": "Maximales Alter (Tage) überfälliger Hausaufgaben",
+          "include_undated": "Undatierte Hausaufgaben berücksichtigen"
         },
         "data_description": {
           "homework": "WebUntis: Sensor mit dem Attribut homeworks. Schulmanager: originale Hausaufgaben-To-do-Liste.",
           "age_band": "Nur ohne Geburtsdatum verwendet.",
-          "grade_planning": "Ändert die Priorität, erhöht niemals das Tagesbudget."
+          "grade_planning": "Ändert die Priorität, erhöht niemals das Tagesbudget.",
+          "deduct_homework": "Nur Zeitabzug; Hausaufgaben bleiben in der Abendübersicht sichtbar, wenn sie den Filtern entsprechen.",
+          "homework_max_age": "0 = nur aktuelle, all = unbegrenzt. 7 = Standard. Gilt auch bei persönlichen Kopien; morgen fällige Aufgaben zählen zur Planung.",
+          "include_undated": "Ohne originales Fälligkeits- oder Listendatum; persönliche Kopien heben den Filter nicht auf."
         }
       },
       "identity": {
@@ -415,6 +425,10 @@
         "child": {
           "name": "Kind (Name oder ID)",
           "description": "Feld weglassen, um alle Kinder auszuwählen."
+        },
+        "reset_homework": {
+          "name": "Hausaufgabenaufwand neu berechnen",
+          "description": "Ersetzt den gespeicherten Tageswert durch den aktuellen gefilterten Aufwand. Bereits absolvierte Lernzeit bleibt erhalten."
         }
       }
     },

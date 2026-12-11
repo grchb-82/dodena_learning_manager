@@ -27,7 +27,7 @@ def phase(days):
 
 def instruction(exam, p, count):
     action = ACTIONS[p][count % len(ACTIONS[p])]
-    hint = next((hint for pattern,hint in SUBJECTS if re.search(pattern, exam.title, re.I)), "Mit den tatsächlich angekündigten Themen arbeiten; Unklarheiten notieren.")
+    hint = next((hint for pattern,hint in SUBJECTS if re.search(pattern, exam.study_subject, re.I)), "Mit den tatsächlich angekündigten Themen arbeiten; Unklarheiten notieren.")
     if p == 1:
         hint = "Prüfungsstoff anhand der Angaben der Lehrkraft klären; keine Themen erfinden."
     if p == 5:

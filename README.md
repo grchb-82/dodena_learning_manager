@@ -6,7 +6,7 @@ Local, rule-based learning planning for Home Assistant. The integration uses exi
 
 Target platform: Home Assistant Core 2025.12 or newer. Install the WebUntis and/or Schulmanager Online integrations and configure a writable personal To-do list for each child. Local To-do is a suitable choice.
 
-**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.2`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
+**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.3`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
 
 **Manual installation:** Copy `custom_components/dodena_learning_manager` to the Home Assistant configuration directory under `custom_components/`, then restart.
 
@@ -26,7 +26,9 @@ Go to **Settings → Devices & services → Add integration → DODENA Learning 
 | Personal To-do | Separate writable list with create, update, delete, due date and description support. |
 | Notification | A `notify.*` entity or existing `notify.mobile_app_*` action; empty disables child push. |
 | Time budget override | Normal school-day budget in minutes; 0 uses age defaults. Other day types scale proportionally. |
-| Include backlog | Also include old or undated school homework without a corresponding personal list entry. Default off. |
+| Deduct homework | Subtract eligible homework effort from the daily learning budget. Default on. Does not disable the homework source or evening summaries. |
+| Maximum homework age | 0, 3, 7, 14 days or `all` (unlimited). Default 7 days; applies even when a personal copy exists. |
+| Include undated homework | Include work without an original school due or recognized listing date. Default off. |
 | Grade planning | Optional: use actual grades and target grades when prioritizing upcoming exams. Default off. |
 
 Parent targets are comma-separated notify entity IDs or legacy mobile-app actions. Do not assign a child's device as a parent target. The integration validates exact identifiers but cannot detect two aliases that refer to the same physical phone.
@@ -63,9 +65,13 @@ One budgeted study session per exam per day is planned where possible, using the
 | 13–15 | 60 | 40 | 60 | 40 |
 | 16–18 | 90 | 60 | 90 | 60 |
 
-These are adjustable planning defaults, not pedagogical limits. A day is long if the last lesson ends at or after 15:00 or the timetable spans at least seven hours. A weekday without lessons conservatively uses the normal weekday budget. Weekends use their own budgets. Cancelled lessons with recognized cancellation words are excluded. The integration estimates homework duration using simple text rules, e.g. signatures 2 min, vocabulary 10 min, worksheets 15 min and essays 30 min. It retains the highest observed remaining homework estimate of the day so that checking off homework does not automatically create extra study time. Completion time is estimated from the scheduled date if a provider does not expose a timestamp. These are estimates, not measured durations.
+These are adjustable planning defaults, not pedagogical limits. A day is long if the last lesson ends at or after 15:00 or the timetable spans at least seven hours. A weekday without lessons conservatively uses the normal weekday budget. Weekends use their own budgets. Cancelled lessons with recognized cancellation words are excluded. The integration estimates homework duration using simple text rules, e.g. signatures 2 min, vocabulary 10 min, worksheets 15 min and essays 30 min. It retains the highest observed remaining homework estimate of the day under the same homework policy so that checking off homework does not automatically create extra study time. The old estimate is invalidated on the first successful plan after upgrading to v0.1.3 or changing the source, target or filter policy. An explicit manual reset replaces the stored estimate with the currently eligible remaining work, so it may free time already spent on homework; use it to correct overestimates. Completion time is estimated from the scheduled date if a provider does not expose a timestamp. These are estimates, not measured durations.
 
-Dated homework due by tomorrow is considered for planning. Evening summaries include only tasks due today or earlier, plus eligible undated work. For Schulmanager, a leading `[YYYY-MM-DD]` or `[DD.MM.YYYY]` date in the homework title is treated as a listing date, not a confirmed deadline. Recent listed work is included even without a personal-list match. If an exact personal ID marker provides a unique due date, that date is used when the source has none. Old or undated work without a matching personal entry is excluded by default; enable backlog to include it. Future listing dates are not treated as current work. No homework is imported, modified or deleted by this integration.
+Dated homework due by tomorrow is considered for planning. Evening summaries include only tasks due today or earlier, plus eligible undated work. For Schulmanager, a leading `[YYYY-MM-DD]` or `[DD.MM.YYYY]` date in the homework title is treated as a listing date, not a confirmed deadline. A structured school due date takes precedence. The oldest included date is today minus the configured age limit (inclusive); `0` includes only current work and tomorrow's actual deadlines. `all` removes the age limit but does not enable undated work. An exact personal ID marker can confirm completion or supply a unique due date for scheduling when no school due date exists; it cannot bypass the original school age or undated filter. Future listing dates without a due date are excluded. If the school integration supplies no recognized date, the homework is classified as undated rather than guessing a date. No homework is imported, modified or deleted by this integration.
+
+Existing profiles with the former backlog option off use a seven-day limit and exclude undated work automatically. Profiles with the option explicitly on map to unlimited age and inclusion of undated homework until edited. Both options can be changed independently. Switching off deduction affects only the time charged against the learning budget; school-source validation and filtered evening summaries remain active. Old entries remain in the original and copied lists.
+
+Schulmanager exam descriptions are parsed for explicit `Fach:` and `Art:` lines. A unique subject is used for task titles, study hints, timetable matching and grade matching; the original calendar title and exam identity are retained. The assessment type is included in task details. Missing or ambiguous fields fall back to the original title.
 
 
 ### Manual planning and source refresh
@@ -81,6 +87,17 @@ response_variable: learning_plan
 
 Use the configured child name or stable profile ID. Omit `child` (or omit the entire `data` block) to run for all children. An unknown, empty or ambiguous selector is rejected. Manual planning uses the same planner, ownership ledger, homework estimate and age-based budget as automatic planning. It reads current source data and bypasses the time window and daily scheduling markers, but does not reset or consume the scheduled planning slots or send push notifications. Overlapping manual runs are serialized with scheduled planning and grade changes. It creates preparation tasks only for eligible upcoming exams, not copies of school homework.
 
+To correct an inflated stored homework estimate, run the planner with an explicit reset:
+
+```yaml
+action: dodena_learning_manager.plan_now
+data:
+  child: Lukas
+  reset_homework: true
+```
+
+The reset applies to the selected child (or all children if omitted) after valid source reads, preserves the task ledger and completed study time, and sends no notifications. A regular planning button or action does not reset the daily estimate. An administrator may use this option to correct an overestimate, not to measure actual time spent.
+
 ```yaml
 action: dodena_learning_manager.refresh_sources
 data:
@@ -90,7 +107,7 @@ response_variable: refreshed_sources
 
 `refresh_sources` requests `homeassistant.update_entity` on the selected child's configured timetable, exam calendar and homework source, then reads and validates them. It does not write To-do items, planning state or notifications. The upstream integration controls whether a fresh remote fetch occurs; a successful read does not prove that the remote data changed. To refresh and plan, call these actions in sequence.
 
-Optional response data has a `children` list with profile IDs and `status` (`ok` or `error`). A failed child's operation does not prevent attempts for other children. Without a response request, the action reports an error if any child fails or if task creation due today remains unconfirmed. Planning responses include `budget_minutes`, `homework_minutes`, `completed_minutes`, `reserved_minutes`, `available_minutes` (before allocating new work), `upcoming_exams`, `allocated_minutes` (proposed), `confirmed_open_today` (confirmed owned open tasks due today or earlier) and `unconfirmed_writes` (unconfirmed creations due today or earlier). A zero task count can mean there is no eligible upcoming exam, not enough time, or today's sessions are already completed. A refresh response includes `lesson_events`, `upcoming_exams` and `homework_records` counts, not school content. An upstream failure or uncertain write can leave partial changes; the planner keeps its ownership ledger and does not blindly duplicate entries.
+Optional response data has a `children` list with profile IDs and `status` (`ok` or `error`). A failed child's operation does not prevent attempts for other children. Without a response request, the action reports an error if any child fails or if task creation due today remains unconfirmed. Planning responses include `budget_minutes`, `homework_minutes`, `completed_minutes`, `reserved_minutes`, `available_minutes` (before allocating new work), `upcoming_exams`, `allocated_minutes` (proposed), `confirmed_open_today` (confirmed owned open tasks due today or earlier) and `unconfirmed_writes` (unconfirmed creations due today or earlier). Additional fields are `homework_counts` (total, included, ignored_old, ignored_undated, ignored_future, completed, duplicate and empty), `homework_current_minutes` (currently eligible estimate before deduction), `homework_deducted`, `homework_max_age`, `homework_include_undated` and `planning_reason`. `homework_minutes` is the actual charged estimate, which can exceed the current estimate until reset or day rollover. Planning reasons include `allocated`, `no_upcoming_exams`, `homework_budget_exhausted` (less than five minutes remain after homework), `insufficient_budget`, `no_eligible_sessions` and `task_write_unconfirmed`. The count of confirmed open tasks is authoritative for the final To-do list. Failed input reads return a source-specific reason: `timetable_source_failed`, `exam_source_failed`, `homework_source_failed` or `personal_todo_source_failed`; other failures return `source_or_planning_failed`. A refresh response includes `lesson_events`, `upcoming_exams`, `homework_records` and `homework_source_counts` (before applying personal-list completion), not school content. An upstream failure or uncertain write can leave partial changes; the planner keeps its ownership ledger and does not blindly duplicate entries.
 
 Retained tasks from temporarily missing exams or unconfirmed previous-phase deletion reserve their outstanding time when due today or earlier. New sessions for an exam may be delayed while an earlier phase is unresolved. Existing work that is retained for safety may itself already exceed the current budget; the planner does not add more learning time in that case.
 

@@ -32,8 +32,12 @@ def active_exams(exams, today):
 
 def task_fields(exam, p, count, minutes, due, gap=False, lesson_hint=""):
     action, hint = instruction(exam,p,count)
-    title = f"Lernen: {exam.title[:75]} – {action} ({minutes} min)"[:240]
+    title = f"Lernen: {exam.study_subject[:75]} – {action} ({minutes} min)"[:240]
     details = f"Prüfung: {exam.title}\nTermin: {exam.start:%d.%m.%Y}\nPhase: {PHASES[p]}\n{hint}"
+    if exam.subject:
+        details += "\nFach: " + exam.subject
+    if exam.kind:
+        details += "\nArt: " + exam.kind
     if exam.details:
         details += "\nAngaben zur Prüfung: " + exam.details
     if gap:

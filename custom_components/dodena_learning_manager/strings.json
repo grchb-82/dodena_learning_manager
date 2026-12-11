@@ -26,13 +26,18 @@
           "todo": "Personal To-do list",
           "notify": "Notify entity or mobile_app action (optional)",
           "budget_override": "Normal daily budget in minutes (0 = automatic)",
-          "include_backlog": "Include old or undated homework without personal list entry",
-          "grade_planning": "Use grades to prioritize exam preparation"
+          "grade_planning": "Use grades to prioritize exam preparation",
+          "deduct_homework": "Deduct homework from the learning budget",
+          "homework_max_age": "Maximum age (days) of overdue homework",
+          "include_undated": "Include undated homework"
         },
         "data_description": {
           "homework": "WebUntis: sensor containing the homeworks list. Schulmanager: original homework To-do list.",
           "age_band": "Used only without a birthday.",
-          "grade_planning": "Changes priority, never increases the daily budget."
+          "grade_planning": "Changes priority, never increases the daily budget.",
+          "deduct_homework": "Time deduction only; eligible homework remains in evening summaries.",
+          "homework_max_age": "0 = current only, all = unlimited. 7 = default. Applies to personal copies too; homework due tomorrow is included in planning.",
+          "include_undated": "Without an original due or listing date; personal copies do not override the filter."
         }
       },
       "identity": {
@@ -114,13 +119,18 @@
           "todo": "Personal To-do list",
           "notify": "Notify entity or mobile_app action (optional)",
           "budget_override": "Normal daily budget in minutes (0 = automatic)",
-          "include_backlog": "Include old or undated homework without personal list entry",
-          "grade_planning": "Use grades to prioritize exam preparation"
+          "grade_planning": "Use grades to prioritize exam preparation",
+          "deduct_homework": "Deduct homework from the learning budget",
+          "homework_max_age": "Maximum age (days) of overdue homework",
+          "include_undated": "Include undated homework"
         },
         "data_description": {
           "homework": "WebUntis: sensor containing the homeworks list. Schulmanager: original homework To-do list.",
           "age_band": "Used only without a birthday.",
-          "grade_planning": "Changes priority, never increases the daily budget."
+          "grade_planning": "Changes priority, never increases the daily budget.",
+          "deduct_homework": "Time deduction only; eligible homework remains in evening summaries.",
+          "homework_max_age": "0 = current only, all = unlimited. 7 = default. Applies to personal copies too; homework due tomorrow is included in planning.",
+          "include_undated": "Without an original due or listing date; personal copies do not override the filter."
         }
       },
       "identity": {
@@ -415,6 +425,10 @@
         "child": {
           "name": "Child (name or ID)",
           "description": "Omit the field for all children."
+        },
+        "reset_homework": {
+          "name": "Recalculate homework effort",
+          "description": "Replace the stored daily estimate with the currently filtered effort. Completed study time is retained."
         }
       }
     },

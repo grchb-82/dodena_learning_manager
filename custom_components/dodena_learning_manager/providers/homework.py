@@ -1,8 +1,45 @@
-"""Read school homework, honoring matching personal-list completion states."""
+"""Read school homework without allowing personal copies to revive stale work."""
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 import re
 from ..models import DataError, Homework, day, text
 from ..planning.budget import estimate
+
+AGE_LIMITS = ("0", "3", "7", "14", "all")
+
+
+@dataclass(frozen=True)
+class HomeworkPolicy:
+    deduct: bool = True
+    max_age: str = "7"
+    include_undated: bool = False
+
+    @classmethod
+    def from_profile(cls, profile):
+        # Preserve an explicitly enabled legacy backlog preference.
+        legacy = profile.get("include_backlog", False)
+        policy = cls(profile.get("deduct_homework", True),
+                     profile.get("homework_max_age", "all" if legacy else "7"),
+                     profile.get("include_undated", legacy))
+        if (policy.max_age not in AGE_LIMITS or type(policy.deduct) is not bool
+                or type(policy.include_undated) is not bool):
+            raise DataError("Invalid homework policy")
+        return policy
+
+    def fingerprint(self, profile):
+        from ..models import digest
+        return digest("homework-v2", profile["provider"], profile["homework"],
+                      profile["todo"], self.deduct, self.max_age, self.include_undated)
+
+
+@dataclass
+class HomeworkAssessment:
+    items: list
+    counts: dict
+
+    @property
+    def minutes(self):
+        return sum(item.minutes for item in self.items)
 
 
 def marker_states(items):
@@ -10,7 +47,6 @@ def marker_states(items):
     for item in items:
         for line in (item.get("description") or "").splitlines():
             if line.startswith(("[Untis:", "Untis-ID: ", "[Schulmanager:")):
-                # Prefer completed when duplicates exist.
                 result[line] = "completed" if item["status"] == "completed" or result.get(line) == "completed" else "needs_action"
     return result
 
@@ -27,7 +63,7 @@ def schulmanager_list_date(title):
     return None
 
 
-def select_homework(provider, source, personal, today, tz, include_backlog=False, evening=False):
+def assess_homework(provider, source, personal, today, tz, policy, evening=False):
     states = marker_states(personal)
     personal_due = {}
     for item in personal:
@@ -41,7 +77,11 @@ def select_homework(provider, source, personal, today, tz, include_backlog=False
                     continue
                 personal_due.setdefault(line, set()).add(value)
     results = []
+    counts = dict(total=len(source), included=0, ignored_old=0, ignored_undated=0,
+                  ignored_future=0, completed=0, duplicate=0, empty=0)
     seen = set()
+    cutoff = None if policy.max_age == "all" else today - timedelta(days=int(policy.max_age))
+    horizon = today + timedelta(days=0 if evening else 1)
     for row in source:
         if not isinstance(row, dict):
             raise DataError("Invalid homework record")
@@ -62,21 +102,53 @@ def select_homework(provider, source, personal, today, tz, include_backlog=False
             done = row["status"] == "completed"
             due = day(row["due"], tz) if row.get("due") else None
         if uid in seen:
+            counts["duplicate"] += 1
             continue
         seen.add(uid)
         status = [states[m] for m in markers if m in states]
+        if done or "completed" in status:
+            counts["completed"] += 1
+            continue
+        if not title.strip(": "):
+            counts["empty"] += 1
+            continue
+        # Only original school dates determine age. Personal dates may restrict
+        # scheduling, but cannot turn an old or undated school record into new work.
+        reference = due or listed
+        if (due and due > horizon) or (due is None and listed and listed > today):
+            counts["ignored_future"] += 1
+            continue
+        if reference is None and not policy.include_undated:
+            counts["ignored_undated"] += 1
+            continue
+        if reference is not None and cutoff is not None and reference < cutoff:
+            counts["ignored_old"] += 1
+            continue
         if due is None:
             dates = set().union(*(personal_due.get(m, set()) for m in markers))
             if len(dates) == 1:
                 due = dates.pop()
-        if done or "completed" in status or not title.strip(": "):
+        if due is not None and due > horizon:
+            counts["ignored_future"] += 1
             continue
-        if due is not None and due > today + timedelta(days=0 if evening else 1):
-            continue
-        reference = due or listed
-        if listed and listed > today and due is None:
-            continue
-        if not include_backlog and not status and (reference is None or reference < today-timedelta(days=7)):
-            continue
-        results.append(Homework(title[:220],due,estimate(title)))
-    return results
+        results.append(Homework(title[:220], due, estimate(title)))
+        counts["included"] += 1
+    return HomeworkAssessment(results, counts)
+
+
+def select_homework(provider, source, personal, today, tz, include_backlog=False, evening=False):
+    """Compatibility helper for callers using the legacy policy."""
+    policy = HomeworkPolicy.from_profile({"include_backlog": include_backlog})
+    return assess_homework(provider, source, personal, today, tz, policy, evening).items
+
+
+def accounted_effort(state, profile, policy, assessment, today, reset=False):
+    """Retain today's high-water estimate only within the same filter policy."""
+    effort = assessment.minutes if policy.deduct else 0
+    fingerprint = policy.fingerprint(profile)
+    if (reset or state.get("effort_day") != today.isoformat()
+            or state.get("effort_policy") != fingerprint):
+        state.update(effort_day=today.isoformat(), effort_policy=fingerprint, effort=effort)
+    else:
+        state["effort"] = max(effort, state.get("effort", 0)) if policy.deduct else 0
+    return state["effort"]

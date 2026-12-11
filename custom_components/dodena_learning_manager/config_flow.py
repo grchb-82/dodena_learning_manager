@@ -9,6 +9,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, AGE_BANDS, REQUIRED_TODO_FEATURES
 from .planning.budget import age_band, daily_budget
 from .grades.flow import GradeOptionsMixin
+from .providers.homework import AGE_LIMITS, HomeworkPolicy
 
 
 def entity(domain):
@@ -64,6 +65,7 @@ def homework_selector(hass, provider, old):
 
 
 def profile_schema(hass,provider,old,identity):
+    policy = HomeworkPolicy.from_profile(old)
     return vol.Schema({
         **({field("age_band",old.get("age_band","13-15")):choice(list(AGE_BANDS))} if not identity.get("birthday") else {}),
         field("exams",old.get("exams")):entity("calendar"),
@@ -72,7 +74,9 @@ def profile_schema(hass,provider,old,identity):
         field("todo",old.get("todo")):entity("todo"),
         optional("notify",old.get("notify","")):str,
         optional("budget_override",old.get("budget_override",0)):vol.All(vol.Coerce(int),vol.Range(min=0,max=180)),
-        optional("include_backlog",old.get("include_backlog",False)):bool,
+        optional("deduct_homework",policy.deduct):bool,
+        optional("homework_max_age",policy.max_age):choice(list(AGE_LIMITS)),
+        optional("include_undated",policy.include_undated):bool,
         optional("grade_planning",old.get("grade_planning",False)):bool,
     })
 

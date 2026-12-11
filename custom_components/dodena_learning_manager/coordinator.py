@@ -4,9 +4,9 @@ import logging
 from datetime import timedelta, time
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.event import async_track_time_interval, async_track_time_change
-from .models import exam_events, text
+from .models import exam_events, source_stage, text
 from .providers.ha import HomeAssistantProvider
-from .providers.homework import select_homework
+from .providers.homework import HomeworkPolicy, assess_homework, accounted_effort
 from .planning.budget import school_day, daily_budget
 from .planning.daily import GAP_HINT, active_exams, allocate, task_fields, task_key
 from .task_sync import TaskSync
@@ -19,7 +19,7 @@ def lesson_hint(exam, lessons, today, tz):
     from .models import instant, cancelled
     import re
     # Only use a whole subject token explicitly present in both titles.
-    subjects = set(re.findall(r"\w+", exam.title.casefold())) - {"arbeit","prüfung","klassenarbeit","test","ka","klausur"}
+    subjects = set(re.findall(r"\w+", exam.study_subject.casefold())) - {"arbeit","prüfung","klassenarbeit","test","ka","klausur"}
     for lesson in lessons:
         title = text(lesson.get("summary"))
         if cancelled(title) or not subjects.intersection(re.findall(r"\w+",title.casefold())):
@@ -81,7 +81,7 @@ class LearningManager:
         # On config changes, replan once without resetting ownership or completion history.
         from .models import digest
         import json
-        fingerprint = digest(json.dumps(profile,sort_keys=True))
+        fingerprint = digest("homework-v2", json.dumps(profile,sort_keys=True))
         if state.get("config") != fingerprint:
             state.pop("morning",None)
             state.pop("afternoon",None)
@@ -102,14 +102,18 @@ class LearningManager:
             state["afternoon"] = key
         await self.store.save()
 
-    async def plan(self,profile,now,lessons,long):
+    async def plan(self,profile,now,lessons,long,reset_homework=False):
         today,tz = now.date(),now.tzinfo
         iso = today.isoformat()
+        # All sources must be valid before any To-do or ledger mutation.
+        with source_stage("exam_source_failed"):
+            exams = exam_events(await self.api.calendar(profile["exams"],today,tz,22),profile["exams"],tz,profile["provider"])
+        with source_stage("personal_todo_source_failed"):
+            items = await self.api.todos(profile["todo"],True)
+        with source_stage("homework_source_failed"):
+            policy = HomeworkPolicy.from_profile(profile)
+            homework = assess_homework(profile["provider"],await self.api.homework(profile),items,today,tz,policy)
         sync = TaskSync(self.api,self.store,self.entry.entry_id,profile)
-        # All sources must be valid before any To-do mutation.
-        exams = exam_events(await self.api.calendar(profile["exams"],today,tz,22),profile["exams"],tz)
-        items = await self.api.todos(profile["todo"],True)
-        homework = select_homework(profile["provider"],await self.api.homework(profile),items,today,tz,profile.get("include_backlog",False))
         await sync.observe(items,today)
         await self.cleanup_old_targets(profile, sync)
         if sync.state.get("spent_day") != iso:
@@ -137,13 +141,8 @@ class LearningManager:
                 if changed and not r.get("completed_on") and not r.get("dismissed"):
                     gaps.add(exam_id)
                 await sync.delete(key)
-        # Keep the largest observed homework estimate today; finishing work does
-        # not create an equivalent amount of extra study time in the afternoon.
-        effort = sum(h.minutes for h in homework)
-        if sync.state.get("effort_day") != iso:
-            sync.state.update(effort_day=iso,effort=effort)
-        else:
-            sync.state["effort"] = max(effort,sync.state.get("effort",0))
+        # Invalidate estimates from the old policy, never the task ledger.
+        accounted_effort(sync.state, profile, policy, homework, today, reset_homework)
         records = sync.scoped_records()
         budget = daily_budget(profile,today,long)
         sync.state.update(budget_day=iso, budget=budget, long_day=long, budget_timetable=profile["timetable"])
@@ -204,7 +203,16 @@ class LearningManager:
         return {"budget_minutes": budget, "homework_minutes": sync.state["effort"],
                 "completed_minutes": spent, "reserved_minutes": reserved,
                 "available_minutes": available, "upcoming_exams": len(active),
-                "allocated_minutes": sum(allocations.values())}
+                "allocated_minutes": sum(allocations.values()),
+                "homework_counts": homework.counts,
+                "homework_current_minutes": homework.minutes,
+                "homework_deducted": policy.deduct,
+                "homework_max_age": policy.max_age,
+                "homework_include_undated": policy.include_undated,
+                "planning_reason": ("allocated" if allocations else
+                    "no_upcoming_exams" if not active else
+                    "homework_budget_exhausted" if available < 5 and sync.state["effort"] > 0 and budget-sync.state["effort"] < 5 else
+                    "insufficient_budget" if available < 5 else "no_eligible_sessions")}
 
     async def cleanup_old_targets(self, profile, sync):
         """Only remove confirmed open owned tasks from an unassigned old target."""
@@ -233,8 +241,8 @@ class LearningManager:
             item = sync.find(items,key)
             if item and item["status"] == "needs_action" and str(item.get("due") or record["due"])[:10] <= today.isoformat():
                 lines.append(text(item["summary"]))
-        homework = select_homework(profile["provider"],await self.api.homework(profile),items,today,now.tzinfo,profile.get("include_backlog",False), evening=True)
-        lines.extend("Hausaufgabe: "+h.title for h in homework)
+        homework = assess_homework(profile["provider"],await self.api.homework(profile),items,today,now.tzinfo,HomeworkPolicy.from_profile(profile), evening=True)
+        lines.extend("Hausaufgabe: "+h.title for h in homework.items)
         return lines
 
     async def send_once(self,date_key,scope,target,title,message):

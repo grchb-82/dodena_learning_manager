@@ -1,4 +1,5 @@
 """Framework-independent school data and validation."""
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from hashlib import sha256
@@ -6,6 +7,18 @@ import re
 
 class DataError(ValueError):
     """Incomplete or invalid data; never interpret as an empty source."""
+
+
+class SourceError(DataError):
+    """A failed input stage; reason contains no school content."""
+
+
+@contextmanager
+def source_stage(reason):
+    try:
+        yield
+    except Exception:
+        raise SourceError(reason) from None
 
 
 def text(value):
@@ -49,6 +62,12 @@ class Exam:
     start: datetime
     end: datetime
     details: str
+    subject: str = ""
+    kind: str = ""
+
+    @property
+    def study_subject(self):
+        return self.subject or self.title
 
 
 @dataclass(frozen=True)
@@ -58,7 +77,7 @@ class Homework:
     minutes: int
 
 
-def exam_events(rows, source, tz):
+def exam_events(rows, source, tz, provider=None):
     out = {}
     for row in rows:
         title = text(row.get("summary"))
@@ -68,8 +87,21 @@ def exam_events(rows, source, tz):
         if cancelled(title):
             continue
         key = digest(source, title.casefold(), start.isoformat(), end.isoformat())
-        out[key] = Exam(key, title, start, end, text(row.get("description"))[:700])
+        description = row.get("description") or ""
+        subject = kind = ""
+        if provider == "schulmanager" and isinstance(description, str):
+            subject = description_field(description, "Fach")
+            kind = description_field(description, "Art")
+            kind = re.sub(r"\s*\(#[0-9a-fA-F]{6,8}\)$", "", kind)
+        out[key] = Exam(key, title, start, end, text(description)[:700], subject, kind)
     return sorted(out.values(), key=lambda e: (e.start, e.title, e.key))
+
+
+def description_field(description, label):
+    values = {text(match.group(1)) for line in description.splitlines()
+              if (match := re.fullmatch(rf"[ \t]*{label}:[ \t]*(.*)", line, re.I))
+              and text(match.group(1))}
+    return next(iter(values))[:120] if len(values) == 1 else ""
 
 
 def cancelled(title):

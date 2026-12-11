@@ -113,7 +113,7 @@ def prioritize(candidates, book, today):
     def key(candidate):
         exam, _ = candidate
         days = (exam.start.date() - today).days
-        subject = match_subject(exam.title, subjects)
+        subject = match_subject(exam.study_subject, subjects)
         info = subjects.get(subject, {})
         mean, target = info.get("average"), info.get("target")
         need = max(0, mean - (target if target is not None else 3.0)) if mean is not None else 0

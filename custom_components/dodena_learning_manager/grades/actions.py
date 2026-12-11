@@ -92,9 +92,9 @@ async def match_exam(manager, profile, row):
     try:
         when = date.fromisoformat(row["date"])
         tz = dt_util.now().tzinfo
-        exams = exam_events(await manager.api.calendar(profile["exams"], when, tz, 1), profile["exams"], tz)
+        exams = exam_events(await manager.api.calendar(profile["exams"], when, tz, 1), profile["exams"], tz, profile.get("provider"))
         matches = [exam for exam in exams if exam.start.date() == when
-                   and match_subject(exam.title, [row["subject"]]) == row["subject"]]
+                   and match_subject(exam.study_subject, [row["subject"]]) == row["subject"]]
         if len(matches) == 1:
             row["exam"] = matches[0].title[:240]
     except Exception:

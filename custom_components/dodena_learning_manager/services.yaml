@@ -157,6 +157,11 @@ plan_now:
       required: false
       selector:
         text: {}
+    reset_homework:
+      required: false
+      default: false
+      selector:
+        boolean: {}
 refresh_sources:
   fields:
     child:
