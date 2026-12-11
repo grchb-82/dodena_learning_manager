@@ -4,6 +4,7 @@ from .storage import LearningStore
 from .coordinator import LearningManager
 from .grades.actions import register, unregister
 from .manual import register as register_manual, unregister as unregister_manual
+from .providers.companion import migrate_profile
 
 PLATFORMS = ["sensor", "button"]
 
@@ -14,6 +15,13 @@ async def async_setup_entry(hass,entry):
         await store.load()
     except Exception as exc:
         raise ConfigEntryNotReady("Learning Manager storage unavailable") from exc
+    # Migrate before registering the reload listener. Only the active profile
+    # configuration is changed; planning storage and all other settings survive.
+    config = entry.options or entry.data
+    children = [migrate_profile(hass, profile) for profile in config["children"]]
+    if children != config["children"]:
+        updated = {**config, "children": children}
+        hass.config_entries.async_update_entry(entry, **({"options": updated} if entry.options else {"data": updated}))
     manager=LearningManager(hass,entry,store)
     entry.runtime_data=manager
     entry.async_on_unload(entry.add_update_listener(_reload))

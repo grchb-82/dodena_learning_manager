@@ -3,6 +3,7 @@ import asyncio
 from datetime import datetime, time, timedelta
 from ..const import REQUIRED_TODO_FEATURES
 from ..models import DataError, response_rows, validate_todos
+from .companion import resolve
 
 
 class HomeAssistantProvider:
@@ -76,13 +77,19 @@ class HomeAssistantProvider:
                 data["message"] = title + "\n" + message
             await self.call("notify", "send_message", data, target)
         elif target.startswith("notify.mobile_app_"):
-            await self.call("notify",target.split(".",1)[1],{"title":title,"message":message})
+            route = resolve(self.hass, target)
+            if route is None:
+                raise DataError("Notify device unavailable")
+            await self.call("notify", route.service,
+                            {"target": route.webhook, "title": title, "message": message})
         else:
             raise DataError("Notify entity unavailable")
 
-    async def notify_actions(self, target, title, message, actions):
-        """Only a Companion mobile_app action supports our interactive payload."""
-        if not target.startswith("notify.mobile_app_"):
-            raise DataError("Interactive notify action required")
-        await self.call("notify", target.split(".", 1)[1],
-                        {"title": title, "message": message, "data": {"actions": actions}})
+    async def notify_actions(self, target, title, message, actions, *, expected=None):
+        """Send extra notification data using the verified device-action route."""
+        route = resolve(self.hass, target)
+        if route is None or (expected is not None and route != expected):
+            raise DataError("Interactive notify device unavailable or changed")
+        await self.call("notify", route.service,
+                        {"target": route.webhook, "title": title, "message": message,
+                         "data": {"actions": actions}})

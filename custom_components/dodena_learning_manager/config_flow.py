@@ -10,7 +10,7 @@ from .const import DOMAIN, AGE_BANDS, REQUIRED_TODO_FEATURES
 from .planning.budget import age_band
 from .grades.flow import GradeOptionsMixin
 from .providers.homework import AGE_LIMITS, HomeworkPolicy
-from .feedback.history import recipient
+from .providers.companion import conflicts, feedback_route, migrate_profile
 from .planning.pedagogy import (SCHOOL_MODELS, HOMEWORK_MODELS, SCHOOL_TYPES, LEVELS,
                                  STRATEGIES, REST_DAYS, needs_homework_source, parse_levels, day_plan)
 
@@ -73,6 +73,7 @@ def homework_selector(hass, provider, old):
 
 
 def profile_schema(hass,provider,old,identity):
+    old = migrate_profile(hass, old)
     policy = HomeworkPolicy.from_profile(old)
     return vol.Schema({
         **({field("age_band",old.get("age_band","13-15")):choice(list(AGE_BANDS))} if not identity.get("birthday") else {}),
@@ -101,7 +102,6 @@ def profile_schema(hass,provider,old,identity):
         optional("feedback_adaptive",old.get("feedback_adaptive",True)):bool,
         optional("feedback_parent_help",old.get("feedback_parent_help",False)):bool,
         optional("feedback_frequency",old.get("feedback_frequency","3")):translated_choice("feedback_frequency", ("1","3","7")),
-        optional("feedback_notify",old.get("feedback_notify","")):str,
         optional("feedback_user",old.get("feedback_user","")):str,
     })
 
@@ -113,7 +113,7 @@ def normalized_identity(data):
 def complete_profile(data, identity):
     result = {**data, **identity, "notify": data.get("notify", "").strip()}
     result.setdefault("homework", "")
-    result["feedback_notify"] = result.get("feedback_notify", "").strip()
+    result.pop("feedback_notify", None)
     result["feedback_user"] = result.get("feedback_user", "").strip().lower()
     result["age_band"] = age_band(result.get("birthday"), result.get("age_band", "13-15"), dt_util.now().date())
     return result
@@ -171,13 +171,11 @@ def validate_profile(hass,provider,data,others,parents=()):
         if not source or source.state in ("unavailable", "unknown") or (provider=="untis" and not isinstance(source.attributes.get("homeworks"),list)):
             return "invalid_homework"
     if data.get("feedback_enabled") or data.get("load_feedback"):
-        target = recipient(data)
-        if (not target.startswith("notify.mobile_app_") or not hass.services.has_service("notify", target.split(".",1)[1])
-                or target in parents or any(target in (p.get("notify"), recipient(p)) for p in others)):
+        if not feedback_route(hass, data, others, parents):
             return "invalid_feedback_notify"
     if data.get("feedback_user") and not re.fullmatch(r"[a-fA-F0-9]{32}", data["feedback_user"]):
         return "invalid_feedback_user"
-    if data.get("notify") and (not notify_valid(hass,data["notify"].strip()) or data["notify"].strip() in parents or any(data["notify"].strip() in (p.get("notify"), recipient(p)) for p in others)):
+    if data.get("notify") and (not notify_valid(hass,data["notify"].strip()) or conflicts(hass, data["notify"].strip(), others, parents)):
         return "invalid_notify"
     data["subject_levels"] = levels
     data.pop("subject_levels_text", None)
@@ -310,7 +308,7 @@ class FamilyOptions(GradeOptionsMixin, config_entries.OptionsFlow):
         errors={}
         if user_input is not None:
             parents=parse_parents(self.hass,user_input.get("parents",""))
-            if parents is not None and not any(p.get("notify") in parents or recipient(p) in parents for p in self._data["children"]):
+            if parents is not None and not any(conflicts(self.hass, target, self._data["children"]) for target in parents):
                 self._data["parents"]=parents
                 return self.async_create_entry(title="",data=self._data)
             errors["base"]="invalid_notify"

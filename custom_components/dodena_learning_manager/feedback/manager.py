@@ -8,6 +8,7 @@ from homeassistant.util import dt as dt_util
 from ..task_sync import TaskSync
 from ..planning.budget import school_day
 from .history import data_for, prune, can_ask_load, recipient
+from ..providers.companion import feedback_route, response_user
 
 _LOGGER = logging.getLogger(__name__)
 EVENT = "mobile_app_notification_action"
@@ -20,9 +21,13 @@ class FeedbackManager:
     def __init__(self, manager):
         self.manager = manager
 
+    def route(self, profile):
+        others = [p for p in self.manager.config["children"] if p["id"] != profile["id"]]
+        return feedback_route(self.manager.hass, profile, others, self.manager.config.get("parents", []))
+
     def enabled(self, profile, kind):
         return bool(profile.get("feedback_enabled" if kind == "session" else "load_feedback")
-                    and recipient(profile).startswith("notify.mobile_app_"))
+                    and self.route(profile))
 
     async def prune_inactive(self, now):
         active = {p["id"] for p in self.manager.config["children"]}
@@ -84,15 +89,20 @@ class FeedbackManager:
     def quota(data, today):
         return sum(r["day"] == today for r in data["sent"]) < 2
 
-    @staticmethod
-    def same_recipient(profile, request):
-        return (request["notify"] == recipient(profile)
-                and request["user"] == profile.get("feedback_user", ""))
+    def same_recipient(self, profile, request):
+        route = self.route(profile)
+        return bool(route and request["notify"] == recipient(profile)
+                    and request.get("registration") == route.fingerprint
+                    and request["user"] == response_user(profile, route))
 
     async def ask(self, profile, data, now, kind, fields, message):
+        route = self.route(profile)
+        if route is None:
+            return
         token = secrets.token_urlsafe(18)
         request = {**fields, "kind": kind, "notify": recipient(profile),
-                   "user": profile.get("feedback_user", ""), "expires": now.timestamp()+86400}
+                   "registration": route.fingerprint, "user": response_user(profile, route),
+                   "expires": now.timestamp()+86400}
         data["pending"][token] = request
         data["sent"].append({"day": now.date().isoformat(), "kind": kind})
         # Durable one-shot request, persisted before any remote send.
@@ -100,7 +110,7 @@ class FeedbackManager:
         actions = [{"action": f"{PREFIX}{token}_{answer}", "title": label}
                    for answer, label in ANSWERS[kind].items()]
         try:
-            await self.manager.api.notify_actions(recipient(profile), "DODENA Learning Manager", message, actions)
+            await self.manager.api.notify_actions(recipient(profile), "DODENA Learning Manager", message, actions, expected=route)
         except Exception as exc:
             _LOGGER.warning("Feedback notification not confirmed (%s)", type(exc).__name__)
             # Keep the token if delivery succeeded but the response was lost.

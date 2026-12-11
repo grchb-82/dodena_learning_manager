@@ -24,7 +24,7 @@
           "timetable": "Timetable calendar",
           "homework": "Homework source",
           "todo": "Personal To-do list",
-          "notify": "Notify entity or mobile_app action (optional)",
+          "notify": "Notification recipient (optional)",
           "budget_override": "Normal-day time guide (minutes; 0 = automatic)",
           "grade_planning": "Use grades to prioritize exam preparation",
           "deduct_homework": "Deduct homework from the learning budget",
@@ -45,7 +45,6 @@
           "feedback_adaptive": "Apply feedback to learning plans",
           "feedback_parent_help": "Notify parents if help is requested",
           "feedback_frequency": "Workload question frequency",
-          "feedback_notify": "Companion app action for feedback (optional)",
           "feedback_user": "Expected HA user ID for feedback (optional)"
         },
         "data_description": {
@@ -70,9 +69,9 @@
           "feedback_adaptive": "A secure response reduces future repetition; workload feedback may reduce the allowance. No automatic extra work after a response.",
           "feedback_parent_help": "Only on the learner’s explicit help response.",
           "feedback_frequency": "Shared daily limit of two session/workload prompts still applies.",
-          "feedback_notify": "Enter a Companion App action, e.g. notify.mobile_app_example_device; if empty, the normal notification target is used when it is such an action.",
-          "feedback_user": "Recommended: bind responses to the child’s Home Assistant user ID (32 hexadecimal characters). Empty uses one-time response tokens only.",
-          "budget_override": "0 = automatic. May reduce the guide; high overrides cannot bypass the age/day-specific overload guard."
+          "feedback_user": "Empty uses the Mobile App registration user when available. Optionally enter an explicit user ID (32 hexadecimal characters).",
+          "budget_override": "0 = automatic. May reduce the guide; high overrides cannot bypass the age/day-specific overload guard.",
+          "notify": "Notify entity or classic Mobile App action. Feedback requires an unambiguous Mobile App device."
         }
       },
       "identity": {
@@ -95,7 +94,7 @@
       "invalid_calendar": "Calendar source missing.",
       "invalid_learning_profile": "Invalid learning profile option.",
       "invalid_subject_levels": "Enter unique subject=G/M/E assignments separated by semicolons or newlines.",
-      "invalid_feedback_notify": "Feedback requires a unique, available Companion App action (e.g. notify.mobile_app_example_device), not a parent target.",
+      "invalid_feedback_notify": "Feedback requires a unique, available Mobile App device in the notification recipient field. The device must not be shared with another child or parent.",
       "invalid_feedback_user": "Expected a 32-character hexadecimal Home Assistant user ID."
     },
     "abort": {
@@ -156,7 +155,7 @@
           "timetable": "Timetable calendar",
           "homework": "Homework source",
           "todo": "Personal To-do list",
-          "notify": "Notify entity or mobile_app action (optional)",
+          "notify": "Notification recipient (optional)",
           "budget_override": "Normal-day time guide (minutes; 0 = automatic)",
           "grade_planning": "Use grades to prioritize exam preparation",
           "deduct_homework": "Deduct homework from the learning budget",
@@ -177,7 +176,6 @@
           "feedback_adaptive": "Apply feedback to learning plans",
           "feedback_parent_help": "Notify parents if help is requested",
           "feedback_frequency": "Workload question frequency",
-          "feedback_notify": "Companion app action for feedback (optional)",
           "feedback_user": "Expected HA user ID for feedback (optional)"
         },
         "data_description": {
@@ -202,9 +200,9 @@
           "feedback_adaptive": "A secure response reduces future repetition; workload feedback may reduce the allowance. No automatic extra work after a response.",
           "feedback_parent_help": "Only on the learner’s explicit help response.",
           "feedback_frequency": "Shared daily limit of two session/workload prompts still applies.",
-          "feedback_notify": "Enter a Companion App action, e.g. notify.mobile_app_example_device; if empty, the normal notification target is used when it is such an action.",
-          "feedback_user": "Recommended: bind responses to the child’s Home Assistant user ID (32 hexadecimal characters). Empty uses one-time response tokens only.",
-          "budget_override": "0 = automatic. May reduce the guide; high overrides cannot bypass the age/day-specific overload guard."
+          "feedback_user": "Empty uses the Mobile App registration user when available. Optionally enter an explicit user ID (32 hexadecimal characters).",
+          "budget_override": "0 = automatic. May reduce the guide; high overrides cannot bypass the age/day-specific overload guard.",
+          "notify": "Notify entity or classic Mobile App action. Feedback requires an unambiguous Mobile App device."
         }
       },
       "identity": {
@@ -319,7 +317,7 @@
       "invalid_grade": "Invalid grade details or grade book unavailable.",
       "invalid_learning_profile": "Invalid learning profile option.",
       "invalid_subject_levels": "Enter unique subject=G/M/E assignments separated by semicolons or newlines.",
-      "invalid_feedback_notify": "Feedback requires a unique, available Companion App action (e.g. notify.mobile_app_example_device), not a parent target.",
+      "invalid_feedback_notify": "Feedback requires a unique, available Mobile App device in the notification recipient field. The device must not be shared with another child or parent.",
       "invalid_feedback_user": "Expected a 32-character hexadecimal Home Assistant user ID."
     },
     "abort": {

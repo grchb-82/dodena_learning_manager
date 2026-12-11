@@ -3,7 +3,7 @@ from datetime import timedelta
 
 
 def recipient(profile):
-    return profile.get("feedback_notify") or profile.get("notify") or ""
+    return profile.get("notify") or ""
 
 
 def data_for(state):
