@@ -151,3 +151,15 @@ get_grades:
           max: 2
           step: 1
           mode: box
+plan_now:
+  fields:
+    child:
+      required: false
+      selector:
+        text: {}
+refresh_sources:
+  fields:
+    child:
+      required: false
+      selector:
+        text: {}

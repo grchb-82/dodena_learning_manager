@@ -1,12 +1,12 @@
 # Commit title
 
-Add grade management and refine learning plans for v0.1.1
+Add on-demand learning plans and source refresh for v0.1.2
 
 # Commit body
 
-- Filter WebUntis homework sources and clarify child setup with automatic age bands.
-- Include recent Schulmanager homework and exclude tomorrow’s dated homework from evening summaries.
-- Reconcile confirmed open tasks after personal-list changes and preserve daily learning effort.
-- Add local grade books, assessment weights, target grades, school periods and grade-based exam prioritization.
-- Provide grade management forms, administrator actions and child budget and grade sensors.
-- Bundle DODENA icons and light/dark branding.
+- Reserve time for retained study tasks and prevent new sessions when previous-phase cleanup is unconfirmed.
+- Avoid retrying unconfirmed task creation without available learning time and preserve phase-transition reminders during replanning.
+- Add administrator actions to run learning plans immediately and refresh configured school sources independently.
+- Add per-child and family planning buttons with caller-context authorization.
+- Return per-child planning results, budget figures and confirmed task counts.
+- Document manual planning and source refresh workflows.

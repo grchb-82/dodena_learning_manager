@@ -248,6 +248,11 @@
       "grade_average": {
         "name": "Grade average"
       }
+    },
+    "button": {
+      "plan_now": {
+        "name": "Run learning plan now"
+      }
     }
   },
   "services": {
@@ -400,6 +405,26 @@
         "half": {
           "name": "Half year",
           "description": "Half year"
+        }
+      }
+    },
+    "plan_now": {
+      "name": "Run learning plan now",
+      "description": "Create or update today’s learning tasks regardless of the schedule. No push notifications.",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Omit the field for all children."
+        }
+      }
+    },
+    "refresh_sources": {
+      "name": "Refresh school sources",
+      "description": "Request an update and read the school sources without changing To-do lists.",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Omit the field for all children."
         }
       }
     }

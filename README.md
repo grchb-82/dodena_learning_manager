@@ -6,7 +6,7 @@ Local, rule-based learning planning for Home Assistant. The integration uses exi
 
 Target platform: Home Assistant Core 2025.12 or newer. Install the WebUntis and/or Schulmanager Online integrations and configure a writable personal To-do list for each child. Local To-do is a suitable choice.
 
-**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.1`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
+**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.2`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
 
 **Manual installation:** Copy `custom_components/dodena_learning_manager` to the Home Assistant configuration directory under `custom_components/`, then restart.
 
@@ -36,7 +36,7 @@ Parent targets are comma-separated notify entity IDs or legacy mobile-app action
 | Time | Behavior |
 |---|---|
 | 06:30 | Compute each child's study plan. |
-| 30 min after the last lesson | Replan once, accounting for homework changes and completed work. On days without lessons, replan around 15:30. The check runs on a five-minute timer; there is no new learning plan after 18:30. |
+| 30 min after the last lesson | Replan once, accounting for homework changes and completed work. On days without lessons, replan around 15:30. The check runs on a five-minute timer; there is no new automatic learning plan after 18:30. |
 | 19:00 | Send open school tasks to the child and a combined family summary to parent devices. No push if there is nothing to report. Unconfirmed sends are retried until 21:00; partial family summaries are allowed after 20:30. |
 
 After a restart, missed planning is caught up within the planning window. Evening pushes are caught up only within the evening window. HA's configured time zone is used. There is no midnight job; carryover is resolved during the next planning run.
@@ -66,6 +66,33 @@ One budgeted study session per exam per day is planned where possible, using the
 These are adjustable planning defaults, not pedagogical limits. A day is long if the last lesson ends at or after 15:00 or the timetable spans at least seven hours. A weekday without lessons conservatively uses the normal weekday budget. Weekends use their own budgets. Cancelled lessons with recognized cancellation words are excluded. The integration estimates homework duration using simple text rules, e.g. signatures 2 min, vocabulary 10 min, worksheets 15 min and essays 30 min. It retains the highest observed remaining homework estimate of the day so that checking off homework does not automatically create extra study time. Completion time is estimated from the scheduled date if a provider does not expose a timestamp. These are estimates, not measured durations.
 
 Dated homework due by tomorrow is considered for planning. Evening summaries include only tasks due today or earlier, plus eligible undated work. For Schulmanager, a leading `[YYYY-MM-DD]` or `[DD.MM.YYYY]` date in the homework title is treated as a listing date, not a confirmed deadline. Recent listed work is included even without a personal-list match. If an exact personal ID marker provides a unique due date, that date is used when the source has none. Old or undated work without a matching personal entry is excluded by default; enable backlog to include it. Future listing dates are not treated as current work. No homework is imported, modified or deleted by this integration.
+
+
+### Manual planning and source refresh
+
+Use **Developer tools → Actions → DODENA Learning Manager: Run learning plan now**, or press **Run learning plan now** on a child device or the **DODENA Learning Manager** family device. Direct user calls require administrator access; Home Assistant automations may call the actions as usual.
+
+```yaml
+action: dodena_learning_manager.plan_now
+data:
+  child: Simon
+response_variable: learning_plan
+```
+
+Use the configured child name or stable profile ID. Omit `child` (or omit the entire `data` block) to run for all children. An unknown, empty or ambiguous selector is rejected. Manual planning uses the same planner, ownership ledger, homework estimate and age-based budget as automatic planning. It reads current source data and bypasses the time window and daily scheduling markers, but does not reset or consume the scheduled planning slots or send push notifications. Overlapping manual runs are serialized with scheduled planning and grade changes. It creates preparation tasks only for eligible upcoming exams, not copies of school homework.
+
+```yaml
+action: dodena_learning_manager.refresh_sources
+data:
+  child: Simon
+response_variable: refreshed_sources
+```
+
+`refresh_sources` requests `homeassistant.update_entity` on the selected child's configured timetable, exam calendar and homework source, then reads and validates them. It does not write To-do items, planning state or notifications. The upstream integration controls whether a fresh remote fetch occurs; a successful read does not prove that the remote data changed. To refresh and plan, call these actions in sequence.
+
+Optional response data has a `children` list with profile IDs and `status` (`ok` or `error`). A failed child's operation does not prevent attempts for other children. Without a response request, the action reports an error if any child fails or if task creation due today remains unconfirmed. Planning responses include `budget_minutes`, `homework_minutes`, `completed_minutes`, `reserved_minutes`, `available_minutes` (before allocating new work), `upcoming_exams`, `allocated_minutes` (proposed), `confirmed_open_today` (confirmed owned open tasks due today or earlier) and `unconfirmed_writes` (unconfirmed creations due today or earlier). A zero task count can mean there is no eligible upcoming exam, not enough time, or today's sessions are already completed. A refresh response includes `lesson_events`, `upcoming_exams` and `homework_records` counts, not school content. An upstream failure or uncertain write can leave partial changes; the planner keeps its ownership ledger and does not blindly duplicate entries.
+
+Retained tasks from temporarily missing exams or unconfirmed previous-phase deletion reserve their outstanding time when due today or earlier. New sessions for an exam may be delayed while an earlier phase is unresolved. Existing work that is retained for safety may itself already exceed the current budget; the planner does not add more learning time in that case.
 
 ## Grade book
 

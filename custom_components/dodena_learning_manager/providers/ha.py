@@ -24,6 +24,11 @@ class HomeAssistantProvider:
         async with asyncio.timeout(30):
             return await self.hass.services.async_call(domain, service, data, **kwargs)
 
+    async def refresh_entity(self, entity):
+        # Do not require a valid state before requesting recovery of an unavailable source.
+        await self.call("homeassistant", "update_entity", {"entity_id": entity})
+        self.state(entity)
+
     async def calendar(self, entity, today, tz, days):
         self.state(entity)
         start = datetime.combine(today,time.min,tz)

@@ -8,7 +8,7 @@ from .models import exam_events, text
 from .providers.ha import HomeAssistantProvider
 from .providers.homework import select_homework
 from .planning.budget import school_day, daily_budget
-from .planning.daily import active_exams, allocate, task_fields, task_key
+from .planning.daily import GAP_HINT, active_exams, allocate, task_fields, task_key
 from .task_sync import TaskSync
 from .grades.book import prioritize, new_book
 
@@ -148,8 +148,23 @@ class LearningManager:
         budget = daily_budget(profile,today,long)
         sync.state.update(budget_day=iso, budget=budget, long_day=long, budget_timetable=profile["timetable"])
         available = max(0,budget-sync.state["effort"]-spent)
+        # Retained tasks from temporarily missing exams or unconfirmed cleanup
+        # can still be due today. Reserve their time instead of overbooking.
+        retained = {k: r for k, r in records.items()
+                    if not r.get("completed_on") and not r.get("dismissed")
+                    and phases.get(r["exam"]) != r["phase"]}
+        reserved = 0
+        for key, record in retained.items():
+            item = sync.find(items, key)
+            observed_due = str((item or {}).get("due") or record["due"])[:10]
+            if min(record["due"], observed_due) <= iso:
+                reserved += record["minutes"]
+        available = max(0, available - reserved)
+        blocked_exams = {r["exam"] for r in retained.values()}
         candidates = []
         for exam,p in active:
+            if exam.key in blocked_exams:
+                continue
             relevant = [r for r in records.values() if r["exam"]==exam.key and r["phase"]==p]
             if any(r.get("completed_on")==iso or (r.get("dismissed") and r["due"]==iso) for r in relevant):
                 continue
@@ -169,17 +184,27 @@ class LearningManager:
                 if not minutes:
                     # Defer rather than piling up extra work. On exam day the
                     # previous phase will be removed instead of studied late.
-                    await sync.upsert(key,{**r,"due":(today+timedelta(days=1)).isoformat()},today)
+                    # An unconfirmed creation must not be retried without budget.
+                    if r.get("uid"):
+                        await sync.upsert(key,{**r,"due":(today+timedelta(days=1)).isoformat()},today)
                     continue
             elif minutes:
                 key = task_key(exam,p,today,profile["todo"])
             else:
                 continue
-            fields = task_fields(exam,p,count,minutes,today,exam.key in gaps,lesson_hint(exam,lessons,today,tz))
+            # A repeated plan must not erase the previous-phase reminder from
+            # an unfinished task, including records from older releases.
+            gap = exam.key in gaps or (bool(pending) and (
+                r.get("gap", False) or GAP_HINT in r.get("details", "").splitlines()))
+            fields = task_fields(exam,p,count,minutes,today,gap,lesson_hint(exam,lessons,today,tz))
             await sync.upsert(key,fields,today)
         live_exam_ids = {r["exam"] for r in sync.records.values()}
         sync.state["missing"] = {k:v for k,v in missing.items() if k in live_exam_ids}
         await self.store.save()
+        return {"budget_minutes": budget, "homework_minutes": sync.state["effort"],
+                "completed_minutes": spent, "reserved_minutes": reserved,
+                "available_minutes": available, "upcoming_exams": len(active),
+                "allocated_minutes": sum(allocations.values())}
 
     async def cleanup_old_targets(self, profile, sync):
         """Only remove confirmed open owned tasks from an unassigned old target."""

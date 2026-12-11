@@ -3,6 +3,8 @@ from datetime import timedelta
 from ..models import digest
 from .phases import phase, instruction, PHASES
 
+GAP_HINT = "Offene Themen aus der vorherigen Phase gezielt berücksichtigen."
+
 
 def allocate(candidates, remaining):
     """Urgency first, one block per exam, with a second pass for spare time."""
@@ -35,10 +37,10 @@ def task_fields(exam, p, count, minutes, due, gap=False, lesson_hint=""):
     if exam.details:
         details += "\nAngaben zur Prüfung: " + exam.details
     if gap:
-        details += "\nOffene Themen aus der vorherigen Phase gezielt berücksichtigen."
+        details += "\n" + GAP_HINT
     if lesson_hint:
         details += "\n" + lesson_hint
-    return {"title":title,"details":details,"minutes":minutes,"due":due.isoformat(),"exam":exam.key,"exam_day":exam.start.date().isoformat(),"phase":p}
+    return {"title":title,"details":details,"minutes":minutes,"due":due.isoformat(),"exam":exam.key,"exam_day":exam.start.date().isoformat(),"phase":p,"gap":gap}
 
 
 def task_key(exam, p, today, target):

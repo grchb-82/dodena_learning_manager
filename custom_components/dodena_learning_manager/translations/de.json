@@ -248,6 +248,11 @@
       "grade_average": {
         "name": "Notendurchschnitt"
       }
+    },
+    "button": {
+      "plan_now": {
+        "name": "Lernplanung jetzt ausführen"
+      }
     }
   },
   "services": {
@@ -400,6 +405,26 @@
         "half": {
           "name": "Halbjahr",
           "description": "Halbjahr"
+        }
+      }
+    },
+    "plan_now": {
+      "name": "Lernplanung jetzt ausführen",
+      "description": "Erstellt oder aktualisiert die Lernaufgaben für heute, unabhängig vom Zeitfenster. Keine Push-Nachrichten.",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Feld weglassen, um alle Kinder auszuwählen."
+        }
+      }
+    },
+    "refresh_sources": {
+      "name": "Schuldaten aktualisieren",
+      "description": "Fordert eine Aktualisierung der Schulquellen an und liest diese ohne Änderungen an To-do-Listen ein.",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Feld weglassen, um alle Kinder auszuwählen."
         }
       }
     }

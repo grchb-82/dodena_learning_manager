@@ -3,6 +3,9 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from .storage import LearningStore
 from .coordinator import LearningManager
 from .grades.actions import register, unregister
+from .manual import register as register_manual, unregister as unregister_manual
+
+PLATFORMS = ["sensor", "button"]
 
 
 async def async_setup_entry(hass,entry):
@@ -14,8 +17,9 @@ async def async_setup_entry(hass,entry):
     manager=LearningManager(hass,entry,store)
     entry.runtime_data=manager
     entry.async_on_unload(entry.add_update_listener(_reload))
-    await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     register(hass, manager)
+    register_manual(hass, manager)
     manager.start()
     return True
 
@@ -25,8 +29,10 @@ async def _reload(hass,entry):
 
 
 async def async_unload_entry(hass,entry):
-    if not await hass.config_entries.async_unload_platforms(entry, ["sensor"]):
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
+    entry.runtime_data.stopping = True
+    unregister_manual(hass)
     unregister(hass)
     await entry.runtime_data.stop()
     return True

@@ -1,22 +1,45 @@
-# DODENA Learning Manager v0.1.1 – Grade Book and Learning Planning
+# DODENA Learning Manager v0.1.2 – On-demand learning plans
 
 ## Fixes
 
-- Show compatible WebUntis homework sources during setup and explain the expected source type.
-- Include recent Schulmanager homework even when the source has no structured due date.
-- Keep tomorrow’s dated homework out of today’s evening summary.
-- Clean up confirmed open owned tasks after changing a personal To-do list, while protecting other sources and completed tasks.
-- Preserve completed learning effort when exam phases change during the day.
+- Reserve learning time for retained tasks when an exam temporarily disappears or previous-phase cleanup has not been confirmed.
+- Prevent unconfirmed task creation from being retried when no learning time is available.
+- Preserve previous-phase reminders on repeated planning runs.
 
 ## New features
 
-- Enter, edit and delete actual grades per child and subject, with optional exam association and comments.
-- Set target grades, configure assessment weights and retrieve weighted averages, school periods and monthly trends.
-- Optionally prioritize subjects needing support within exam urgency bands, without increasing the daily learning budget.
-- Display automatic age bands and estimated budgets during setup; expose a per-child learning budget sensor and an opt-in grade average sensor.
-- Manage grades through integration options and administrator actions.
-- Include the DODENA graduation-cap icon and light/dark wordmarks for Home Assistant 2026.3 and newer.
+- Run today's learning plan immediately, for a single child or the whole family, regardless of the automatic planning window.
+- Use **Run learning plan now** buttons on child devices or on the family device.
+- Request a school-source refresh separately, without creating or changing To-do items.
+- Optionally receive per-child results with the learning budget, estimated homework effort, completed learning time, reserved time, allocated time and confirmed open learning tasks.
+- Manual operations do not send evening notifications or consume scheduled planning slots.
 
-## Upgrade
+## Actions
 
-Install via HACS or replace the integration files, then restart Home Assistant. Existing child profiles and local planning data are retained. Grade-based prioritization is opt-in. To display grade summaries on a dashboard, explicitly enable the grade average sensor. Home Assistant Core 2025.12 or newer is supported; local branding requires 2026.3 or newer.
+Plan for one child (configured name or ID):
+
+```yaml
+action: dodena_learning_manager.plan_now
+data:
+  child: Simon
+```
+
+Plan for all children:
+
+```yaml
+action: dodena_learning_manager.plan_now
+```
+
+Request a refresh of the configured school sources:
+
+```yaml
+action: dodena_learning_manager.refresh_sources
+data:
+  child: Simon
+```
+
+Both actions support optional response data. Administrator access is required for direct user calls, including the planning buttons.
+
+## Notes
+
+The source refresh requests a Home Assistant entity update; the school integration determines whether fresh remote data can be fetched. Learning tasks are generated for eligible upcoming exams and available learning time. Unconfirmed remote changes may delay task creation. Restart Home Assistant after upgrading to load the new actions and buttons.
