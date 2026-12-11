@@ -1,0 +1,125 @@
+{
+  "title": "DODENA Learning Manager",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Eltern-Geräte",
+        "description": "Notify-Entitäten oder mobile_app-Aktionen durch Komma trennen. Leer = keine Eltern-Pushs.",
+        "data": {
+          "parents": "Push-Empfänger der Eltern"
+        }
+      },
+      "provider": {
+        "title": "Schulsystem",
+        "data": {
+          "provider": "Schulsystem"
+        }
+      },
+      "child": {
+        "title": "Kind konfigurieren",
+        "description": "Geburtsdatum ist optional. Ohne Datum gilt die Altersgruppe. 0 = automatisches Lernzeitbudget. Die Zielliste muss eine beschreibbare persönliche Liste sein.",
+        "data": {
+          "name": "Name",
+          "birthday": "Geburtsdatum (JJJJ-MM-TT, optional)",
+          "age_band": "Altersgruppe ohne Geburtsdatum",
+          "exams": "Prüfungskalender / Arbeiten",
+          "timetable": "Stundenplan-Kalender",
+          "homework": "Hausaufgabenquelle",
+          "todo": "Persönliche To-do-Liste",
+          "notify": "Push-Entität oder mobile_app-Aktion (optional)",
+          "budget_override": "Normales Tagesbudget in Minuten (0 = automatisch)",
+          "include_backlog": "Auch undatierte / alte Hausaufgaben ohne persönlichen Eintrag berücksichtigen"
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Name fehlt oder ist bereits vorhanden.",
+      "invalid_birthday": "Ungültiges Geburtsdatum.",
+      "same_source_target": "Quelle und Ziel müssen getrennt sein.",
+      "duplicate_source": "Eine Quelle oder Zielliste wird bereits einem anderen Kind zugeordnet.",
+      "unsupported_todo": "Die Zielliste benötigt Erstellen, Ändern, Löschen, Fälligkeitsdatum und Beschreibung.",
+      "invalid_homework": "Hausaufgabenquelle fehlt oder liefert nicht das erwartete Format.",
+      "invalid_notify": "Unbekannter oder doppelt zugeordneter Push-Empfänger.",
+      "invalid_calendar": "Kalenderquelle fehlt."
+    },
+    "abort": {
+      "single_instance_allowed": "Nur eine Familieninstanz ist erlaubt.",
+      "no_children": "Keine Kinder vorhanden."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Familie konfigurieren",
+        "menu_options": {
+          "add": "Kind hinzufügen",
+          "edit": "Kind bearbeiten",
+          "remove": "Kind entfernen",
+          "parents": "Eltern-Geräte"
+        }
+      },
+      "add": {
+        "title": "Schulsystem",
+        "data": {
+          "provider": "Schulsystem"
+        }
+      },
+      "provider": {
+        "title": "Schulsystem",
+        "data": {
+          "provider": "Schulsystem"
+        }
+      },
+      "edit": {
+        "title": "Kind auswählen",
+        "data": {
+          "child_id": "Kind"
+        }
+      },
+      "remove": {
+        "title": "Kind auswählen",
+        "data": {
+          "child_id": "Kind"
+        },
+        "description": "Vorhandene Lernaufgaben bleiben aus Sicherheitsgründen in der persönlichen Liste. Bei Bedarf vorher manuell entfernen."
+      },
+      "parents": {
+        "title": "Eltern-Geräte",
+        "description": "Notify-Entitäten oder mobile_app-Aktionen durch Komma trennen. Leer = keine Eltern-Pushs.",
+        "data": {
+          "parents": "Push-Empfänger der Eltern"
+        }
+      },
+      "child": {
+        "title": "Kind konfigurieren",
+        "description": "Geburtsdatum ist optional. Ohne Datum gilt die Altersgruppe. 0 = automatisches Lernzeitbudget. Die Zielliste muss eine beschreibbare persönliche Liste sein. Beim Wechsel der Zielliste bleiben bisherige Aufgaben aus Sicherheitsgründen in der alten Liste.",
+        "data": {
+          "name": "Name",
+          "birthday": "Geburtsdatum (JJJJ-MM-TT, optional)",
+          "age_band": "Altersgruppe ohne Geburtsdatum",
+          "exams": "Prüfungskalender / Arbeiten",
+          "timetable": "Stundenplan-Kalender",
+          "homework": "Hausaufgabenquelle",
+          "todo": "Persönliche To-do-Liste",
+          "notify": "Push-Entität oder mobile_app-Aktion (optional)",
+          "budget_override": "Normales Tagesbudget in Minuten (0 = automatisch)",
+          "include_backlog": "Auch undatierte / alte Hausaufgaben ohne persönlichen Eintrag berücksichtigen"
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Name fehlt oder ist bereits vorhanden.",
+      "invalid_birthday": "Ungültiges Geburtsdatum.",
+      "same_source_target": "Quelle und Ziel müssen getrennt sein.",
+      "duplicate_source": "Eine Quelle oder Zielliste wird bereits einem anderen Kind zugeordnet.",
+      "unsupported_todo": "Die Zielliste benötigt Erstellen, Ändern, Löschen, Fälligkeitsdatum und Beschreibung.",
+      "invalid_homework": "Hausaufgabenquelle fehlt oder liefert nicht das erwartete Format.",
+      "invalid_notify": "Unbekannter oder doppelt zugeordneter Push-Empfänger.",
+      "invalid_calendar": "Kalenderquelle fehlt."
+    },
+    "abort": {
+      "single_instance_allowed": "Nur eine Familieninstanz ist erlaubt.",
+      "no_children": "Keine Kinder vorhanden."
+    }
+  }
+}

@@ -1,0 +1,31 @@
+"""DODENA Learning Manager integration lifecycle."""
+from homeassistant.exceptions import ConfigEntryNotReady
+from .storage import LearningStore
+from .coordinator import LearningManager
+
+
+async def async_setup_entry(hass,entry):
+    store=LearningStore(hass,entry.entry_id)
+    try:
+        await store.load()
+    except Exception as exc:
+        raise ConfigEntryNotReady("Learning Manager storage unavailable") from exc
+    manager=LearningManager(hass,entry,store)
+    entry.runtime_data=manager
+    entry.async_on_unload(entry.add_update_listener(_reload))
+    manager.start()
+    return True
+
+
+async def _reload(hass,entry):
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_unload_entry(hass,entry):
+    await entry.runtime_data.stop()
+    return True
+
+
+async def async_remove_entry(hass,entry):
+    # Never delete user To-dos on uninstallation. Remove local planning state.
+    await LearningStore(hass,entry.entry_id).store.async_remove()

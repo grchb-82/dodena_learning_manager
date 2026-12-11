@@ -1,0 +1,125 @@
+{
+  "title": "DODENA Learning Manager",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Parent devices",
+        "description": "Comma-separated notify entities or mobile_app actions. Leave empty to disable parent notifications.",
+        "data": {
+          "parents": "Parent notification targets"
+        }
+      },
+      "provider": {
+        "title": "School system",
+        "data": {
+          "provider": "School system"
+        }
+      },
+      "child": {
+        "title": "Configure child",
+        "description": "Birthday is optional; the age band is used without it. 0 = automatic time budget. Select a writable personal To-do list.",
+        "data": {
+          "name": "Name",
+          "birthday": "Birthday (YYYY-MM-DD, optional)",
+          "age_band": "Fallback age band",
+          "exams": "Exam calendar",
+          "timetable": "Timetable calendar",
+          "homework": "Homework source",
+          "todo": "Personal To-do list",
+          "notify": "Notify entity or mobile_app action (optional)",
+          "budget_override": "Normal daily budget in minutes (0 = automatic)",
+          "include_backlog": "Include old or undated homework without personal list entry"
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Missing or duplicate name.",
+      "invalid_birthday": "Invalid birthday.",
+      "same_source_target": "Source and target must differ.",
+      "duplicate_source": "Source or target is already assigned to another child.",
+      "unsupported_todo": "Target must support creating, editing, removing, due dates and descriptions.",
+      "invalid_homework": "Homework source missing or has an invalid format.",
+      "invalid_notify": "Unknown or duplicate notification target.",
+      "invalid_calendar": "Calendar source missing."
+    },
+    "abort": {
+      "single_instance_allowed": "Only one family entry is allowed.",
+      "no_children": "No children configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure family",
+        "menu_options": {
+          "add": "Add child",
+          "edit": "Edit child",
+          "remove": "Remove child",
+          "parents": "Parent devices"
+        }
+      },
+      "add": {
+        "title": "School system",
+        "data": {
+          "provider": "School system"
+        }
+      },
+      "provider": {
+        "title": "School system",
+        "data": {
+          "provider": "School system"
+        }
+      },
+      "edit": {
+        "title": "Select child",
+        "data": {
+          "child_id": "Child"
+        }
+      },
+      "remove": {
+        "title": "Select child",
+        "data": {
+          "child_id": "Child"
+        },
+        "description": "Existing learning tasks are left untouched for safety. Remove them manually if needed."
+      },
+      "parents": {
+        "title": "Parent devices",
+        "description": "Comma-separated notify entities or mobile_app actions. Leave empty to disable parent notifications.",
+        "data": {
+          "parents": "Parent notification targets"
+        }
+      },
+      "child": {
+        "title": "Configure child",
+        "description": "Birthday is optional; the age band is used without it. 0 = automatic time budget. Select a writable personal To-do list. Changing the target leaves old tasks in the old list for safety.",
+        "data": {
+          "name": "Name",
+          "birthday": "Birthday (YYYY-MM-DD, optional)",
+          "age_band": "Fallback age band",
+          "exams": "Exam calendar",
+          "timetable": "Timetable calendar",
+          "homework": "Homework source",
+          "todo": "Personal To-do list",
+          "notify": "Notify entity or mobile_app action (optional)",
+          "budget_override": "Normal daily budget in minutes (0 = automatic)",
+          "include_backlog": "Include old or undated homework without personal list entry"
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Missing or duplicate name.",
+      "invalid_birthday": "Invalid birthday.",
+      "same_source_target": "Source and target must differ.",
+      "duplicate_source": "Source or target is already assigned to another child.",
+      "unsupported_todo": "Target must support creating, editing, removing, due dates and descriptions.",
+      "invalid_homework": "Homework source missing or has an invalid format.",
+      "invalid_notify": "Unknown or duplicate notification target.",
+      "invalid_calendar": "Calendar source missing."
+    },
+    "abort": {
+      "single_instance_allowed": "Only one family entry is allowed.",
+      "no_children": "No children configured."
+    }
+  }
+}

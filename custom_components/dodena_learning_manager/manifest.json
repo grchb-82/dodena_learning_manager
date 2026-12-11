@@ -1,0 +1,13 @@
+{
+  "domain": "dodena_learning_manager",
+  "name": "DODENA Learning Manager",
+  "codeowners": ["@grchb-82"],
+  "config_flow": true,
+  "documentation": "https://github.com/grchb-82/dodena_learning_manager",
+  "issue_tracker": "https://github.com/grchb-82/dodena_learning_manager/issues",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "dependencies": ["calendar", "todo", "notify"],
+  "requirements": [],
+  "version": "0.1.0"
+}
