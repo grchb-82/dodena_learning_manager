@@ -46,6 +46,8 @@ class HomeAssistantProvider:
         return validate_todos(response_rows(answer,entity,"items"))
 
     async def homework(self, profile):
+        if profile.get("homework_model") == "school":
+            return []
         entity = profile["homework"]
         if profile["provider"] == "untis":
             rows = self.state(entity).attributes.get("homeworks")
@@ -77,3 +79,10 @@ class HomeAssistantProvider:
             await self.call("notify",target.split(".",1)[1],{"title":title,"message":message})
         else:
             raise DataError("Notify entity unavailable")
+
+    async def notify_actions(self, target, title, message, actions):
+        """Only a Companion mobile_app action supports our interactive payload."""
+        if not target.startswith("notify.mobile_app_"):
+            raise DataError("Interactive notify action required")
+        await self.call("notify", target.split(".", 1)[1],
+                        {"title": title, "message": message, "data": {"actions": actions}})

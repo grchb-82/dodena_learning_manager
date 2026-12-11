@@ -28,8 +28,9 @@ class HomeworkPolicy:
 
     def fingerprint(self, profile):
         from ..models import digest
-        return digest("homework-v2", profile["provider"], profile["homework"],
-                      profile["todo"], self.deduct, self.max_age, self.include_undated)
+        return digest("homework-v2", profile["provider"], profile.get("homework", ""),
+                      profile["todo"], self.deduct, self.max_age, self.include_undated,
+                      profile.get("homework_model", "home"), profile.get("homework_home_percent", 50))
 
 
 @dataclass
@@ -144,7 +145,9 @@ def select_homework(provider, source, personal, today, tz, include_backlog=False
 
 def accounted_effort(state, profile, policy, assessment, today, reset=False):
     """Retain today's high-water estimate only within the same filter policy."""
-    effort = assessment.minutes if policy.deduct else 0
+    from ..planning.pedagogy import home_fraction
+    fraction = home_fraction(profile)
+    effort = (assessment.minutes * fraction + 99) // 100 if policy.deduct else 0
     fingerprint = policy.fingerprint(profile)
     if (reset or state.get("effort_day") != today.isoformat()
             or state.get("effort_policy") != fingerprint):

@@ -7,9 +7,12 @@ from homeassistant import config_entries
 from homeassistant.helpers import selector
 from homeassistant.util import dt as dt_util
 from .const import DOMAIN, AGE_BANDS, REQUIRED_TODO_FEATURES
-from .planning.budget import age_band, daily_budget
+from .planning.budget import age_band
 from .grades.flow import GradeOptionsMixin
 from .providers.homework import AGE_LIMITS, HomeworkPolicy
+from .feedback.history import recipient
+from .planning.pedagogy import (SCHOOL_MODELS, HOMEWORK_MODELS, SCHOOL_TYPES, LEVELS,
+                                 STRATEGIES, REST_DAYS, needs_homework_source, parse_levels, day_plan)
 
 
 def entity(domain):
@@ -18,6 +21,11 @@ def entity(domain):
 
 def choice(options):
     return selector.SelectSelector(selector.SelectSelectorConfig(options=options,mode=selector.SelectSelectorMode.DROPDOWN))
+
+
+def translated_choice(key, options):
+    return selector.SelectSelector(selector.SelectSelectorConfig(
+        options=list(options), translation_key=key, mode=selector.SelectSelectorMode.DROPDOWN))
 
 
 def field(name,default):
@@ -70,7 +78,7 @@ def profile_schema(hass,provider,old,identity):
         **({field("age_band",old.get("age_band","13-15")):choice(list(AGE_BANDS))} if not identity.get("birthday") else {}),
         field("exams",old.get("exams")):entity("calendar"),
         field("timetable",old.get("timetable")):entity("calendar"),
-        field("homework",old.get("homework")):homework_selector(hass, provider, old),
+        (vol.Optional("homework", default=old["homework"]) if old.get("homework") else vol.Optional("homework")):homework_selector(hass, provider, old),
         field("todo",old.get("todo")):entity("todo"),
         optional("notify",old.get("notify","")):str,
         optional("budget_override",old.get("budget_override",0)):vol.All(vol.Coerce(int),vol.Range(min=0,max=180)),
@@ -78,6 +86,23 @@ def profile_schema(hass,provider,old,identity):
         optional("homework_max_age",policy.max_age):choice(list(AGE_LIMITS)),
         optional("include_undated",policy.include_undated):bool,
         optional("grade_planning",old.get("grade_planning",False)):bool,
+        optional("school_model",old.get("school_model","auto")):translated_choice("school_model", SCHOOL_MODELS),
+        optional("fallback_school_minutes",old.get("fallback_school_minutes",0)):vol.All(vol.Coerce(int),vol.Range(min=0,max=720)),
+        optional("homework_model",old.get("homework_model","home")):translated_choice("homework_model", HOMEWORK_MODELS),
+        optional("homework_home_percent",old.get("homework_home_percent",50)):vol.All(vol.Coerce(int),vol.Range(min=0,max=100)),
+        optional("school_type",old.get("school_type","unknown")):translated_choice("school_type", SCHOOL_TYPES),
+        optional("grade_year",old.get("grade_year",0)):vol.All(vol.Coerce(int),vol.Range(min=0,max=13)),
+        optional("education_level",old.get("education_level","auto")):translated_choice("education_level", LEVELS),
+        optional("subject_levels_text",old.get("subject_levels_text", "; ".join(f"{k}={v}" for k,v in old.get("subject_levels",{}).items()))):str,
+        optional("budget_strategy",old.get("budget_strategy","flexible")):translated_choice("budget_strategy", STRATEGIES),
+        optional("rest_day",old.get("rest_day","auto")):translated_choice("rest_day", REST_DAYS),
+        optional("feedback_enabled",old.get("feedback_enabled",False)):bool,
+        optional("load_feedback",old.get("load_feedback",False)):bool,
+        optional("feedback_adaptive",old.get("feedback_adaptive",True)):bool,
+        optional("feedback_parent_help",old.get("feedback_parent_help",False)):bool,
+        optional("feedback_frequency",old.get("feedback_frequency","3")):translated_choice("feedback_frequency", ("1","3","7")),
+        optional("feedback_notify",old.get("feedback_notify","")):str,
+        optional("feedback_user",old.get("feedback_user","")):str,
     })
 
 
@@ -87,6 +112,9 @@ def normalized_identity(data):
 
 def complete_profile(data, identity):
     result = {**data, **identity, "notify": data.get("notify", "").strip()}
+    result.setdefault("homework", "")
+    result["feedback_notify"] = result.get("feedback_notify", "").strip()
+    result["feedback_user"] = result.get("feedback_user", "").strip().lower()
     result["age_band"] = age_band(result.get("birthday"), result.get("age_band", "13-15"), dt_util.now().date())
     return result
 
@@ -97,7 +125,7 @@ def budget_preview(identity, old):
         return {"band": "—", "budget": "—"}
     profile = {**old, **identity}
     band = age_band(profile.get("birthday"), profile.get("age_band", "13-15"), today)
-    return {"band": band, "budget": str(daily_budget(profile, today, False))}
+    return {"band": band, "budget": str(day_plan(profile, today, [], dt_util.now().tzinfo, [], {}).guide)}
 
 
 def notify_valid(hass,value):
@@ -109,24 +137,50 @@ def notify_valid(hass,value):
 def validate_profile(hass,provider,data,others,parents=()):
     if error := identity_error(data, others):
         return error
-    for key, domain in (("exams", "calendar"), ("timetable", "calendar"),
-                        ("todo", "todo"), ("homework", "sensor" if provider == "untis" else "todo")):
+    if any(data.get(key, default) not in allowed for key, default, allowed in (
+        ("school_model", "auto", SCHOOL_MODELS), ("homework_model", "home", HOMEWORK_MODELS),
+        ("school_type", "unknown", SCHOOL_TYPES), ("education_level", "auto", LEVELS),
+        ("budget_strategy", "flexible", STRATEGIES), ("rest_day", "auto", REST_DAYS),
+        ("feedback_frequency", "3", ("1", "3", "7")))):
+        return "invalid_learning_profile"
+    try:
+        levels = parse_levels(data.get("subject_levels_text", ""))
+    except ValueError:
+        return "invalid_subject_levels"
+    use_homework = needs_homework_source(data)
+    source_id = data.get("homework", "") if use_homework else ""
+    for key, domain in (("exams", "calendar"), ("timetable", "calendar"), ("todo", "todo")):
         if not data[key].startswith(domain + "."):
-            return "invalid_homework" if key == "homework" else "invalid_calendar" if domain == "calendar" else "unsupported_todo"
-    if data["exams"]==data["timetable"] or data["todo"]==data["homework"]:
+            return "invalid_calendar" if domain == "calendar" else "unsupported_todo"
+    if use_homework and not source_id.startswith(("sensor" if provider == "untis" else "todo") + "."):
+        return "invalid_homework"
+    if data["exams"] == data["timetable"] or data["todo"] == data.get("homework"):
         return "same_source_target"
-    if any(data["todo"]==p["todo"] or data["todo"]==p["homework"] or data["homework"]==p["todo"] or data["homework"]==p["homework"] or data["exams"]==p["exams"] for p in others):
-        return "duplicate_source"
+    for p in others:
+        other_source = p.get("homework", "")
+        if (data["todo"] in (p["todo"], other_source) or data["exams"] == p["exams"]
+                or (source_id and source_id in (p["todo"], other_source))):
+            return "duplicate_source"
     if any(hass.states.get(data[field]) is None for field in ("exams","timetable")):
         return "invalid_calendar"
     state=hass.states.get(data["todo"])
     if not state or int(state.attributes.get("supported_features",0)) & REQUIRED_TODO_FEATURES != REQUIRED_TODO_FEATURES:
         return "unsupported_todo"
-    source=hass.states.get(data["homework"])
-    if not source or source.state in ("unavailable", "unknown") or (provider=="untis" and not isinstance(source.attributes.get("homeworks"),list)):
-        return "invalid_homework"
-    if data.get("notify") and (not notify_valid(hass,data["notify"].strip()) or data["notify"].strip() in parents or any(p.get("notify")==data["notify"].strip() for p in others)):
+    if use_homework:
+        source=hass.states.get(source_id)
+        if not source or source.state in ("unavailable", "unknown") or (provider=="untis" and not isinstance(source.attributes.get("homeworks"),list)):
+            return "invalid_homework"
+    if data.get("feedback_enabled") or data.get("load_feedback"):
+        target = recipient(data)
+        if (not target.startswith("notify.mobile_app_") or not hass.services.has_service("notify", target.split(".",1)[1])
+                or target in parents or any(target in (p.get("notify"), recipient(p)) for p in others)):
+            return "invalid_feedback_notify"
+    if data.get("feedback_user") and not re.fullmatch(r"[a-fA-F0-9]{32}", data["feedback_user"]):
+        return "invalid_feedback_user"
+    if data.get("notify") and (not notify_valid(hass,data["notify"].strip()) or data["notify"].strip() in parents or any(data["notify"].strip() in (p.get("notify"), recipient(p)) for p in others)):
         return "invalid_notify"
+    data["subject_levels"] = levels
+    data.pop("subject_levels_text", None)
     return None
 
 
@@ -256,7 +310,7 @@ class FamilyOptions(GradeOptionsMixin, config_entries.OptionsFlow):
         errors={}
         if user_input is not None:
             parents=parse_parents(self.hass,user_input.get("parents",""))
-            if parents is not None and not any(p.get("notify") in parents for p in self._data["children"]):
+            if parents is not None and not any(p.get("notify") in parents or recipient(p) in parents for p in self._data["children"]):
                 self._data["parents"]=parents
                 return self.async_create_entry(title="",data=self._data)
             errors["base"]="invalid_notify"

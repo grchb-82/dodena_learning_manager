@@ -17,7 +17,7 @@
       },
       "child": {
         "title": "Configure child",
-        "description": "Age band: {band}; estimated budget for today without timetable: {budget} min. 0 = automatic. Select separate school sources and a writable personal To-do list.",
+        "description": "Age band: {band}; estimated time guide without timetable: {budget} min. Select school sources, a separate personal To-do list, and optional learning feedback.",
         "data": {
           "age_band": "Fallback age band",
           "exams": "Exam calendar",
@@ -25,19 +25,54 @@
           "homework": "Homework source",
           "todo": "Personal To-do list",
           "notify": "Notify entity or mobile_app action (optional)",
-          "budget_override": "Normal daily budget in minutes (0 = automatic)",
+          "budget_override": "Normal-day time guide (minutes; 0 = automatic)",
           "grade_planning": "Use grades to prioritize exam preparation",
           "deduct_homework": "Deduct homework from the learning budget",
           "homework_max_age": "Maximum age (days) of overdue homework",
-          "include_undated": "Include undated homework"
+          "include_undated": "Include undated homework",
+          "school_model": "School-day model",
+          "fallback_school_minutes": "Fallback school/care duration (minutes)",
+          "homework_model": "Homework model",
+          "homework_home_percent": "Homework share done at home (%)",
+          "school_type": "School type",
+          "grade_year": "Class year (0 = unspecified)",
+          "education_level": "Default educational level",
+          "subject_levels_text": "Subject-specific levels (optional)",
+          "budget_strategy": "Learning-time strategy",
+          "rest_day": "Weekly rest day",
+          "feedback_enabled": "Ask for session feedback",
+          "load_feedback": "Ask about learning workload",
+          "feedback_adaptive": "Apply feedback to learning plans",
+          "feedback_parent_help": "Notify parents if help is requested",
+          "feedback_frequency": "Workload question frequency",
+          "feedback_notify": "Companion app action for feedback (optional)",
+          "feedback_user": "Expected HA user ID for feedback (optional)"
         },
         "data_description": {
-          "homework": "WebUntis: sensor containing the homeworks list. Schulmanager: original homework To-do list.",
+          "homework": "WebUntis sensor with homeworks or original Schulmanager To-do list. Optional only when homework is done at school.",
           "age_band": "Used only without a birthday.",
           "grade_planning": "Changes priority, never increases the daily budget.",
           "deduct_homework": "Time deduction only; eligible homework remains in evening summaries.",
           "homework_max_age": "0 = current only, all = unlimited. 7 = default. Applies to personal copies too; homework due tomorrow is included in planning.",
-          "include_undated": "Without an original due or listing date; personal copies do not override the filter."
+          "include_undated": "Without an original due or listing date; personal copies do not override the filter.",
+          "school_model": "Automatic uses the timetable. Full-day uses a care-duration floor on weekdays because care may not appear in the timetable.",
+          "fallback_school_minutes": "0 = automatic (360 min, or 480 min for full-day). Also used as the weekday care floor in full-day mode.",
+          "homework_model": "At school: no home homework source required or read. Mixed: estimate the share done at home.",
+          "homework_home_percent": "Only used in mixed mode; 50 is an estimate, adjust as needed.",
+          "school_type": "Used to choose a default learning-method profile, not to increase time.",
+          "grade_year": "Used for age-appropriate instructions; only work with the teacher’s actual announced topics.",
+          "education_level": "Choose G, M, E, primary or upper secondary; automatic derives known school types.",
+          "subject_levels_text": "Format: Mathematics=M; French=E (G/M/E, semicolon or newline separated). Overrides the default for an unambiguous subject.",
+          "budget_strategy": "Flexible permits limited extra time for near exams on suitable days. Strict never exceeds the adjusted guide.",
+          "rest_day": "Automatic leaves Sunday free of generated sessions if all six preceding days had planned or completed sessions.",
+          "feedback_enabled": "Optional Companion app push with three answer buttons; completion is checked every five minutes.",
+          "load_feedback": "Optional evening question on learning days, within the shared two-prompt daily limit.",
+          "feedback_adaptive": "A secure response reduces future repetition; workload feedback may reduce the allowance. No automatic extra work after a response.",
+          "feedback_parent_help": "Only on the learner’s explicit help response.",
+          "feedback_frequency": "Shared daily limit of two session/workload prompts still applies.",
+          "feedback_notify": "Enter notify.mobile_app_<device>; if empty, the normal notification target is used when it is such an action.",
+          "feedback_user": "Recommended: bind responses to the child’s Home Assistant user ID (32 hexadecimal characters). Empty uses one-time response tokens only.",
+          "budget_override": "0 = automatic. May reduce the guide; high overrides cannot bypass the age/day-specific overload guard."
         }
       },
       "identity": {
@@ -57,7 +92,11 @@
       "unsupported_todo": "Target must support creating, editing, removing, due dates and descriptions.",
       "invalid_homework": "Homework source missing or has an invalid format.",
       "invalid_notify": "Unknown or duplicate notification target.",
-      "invalid_calendar": "Calendar source missing."
+      "invalid_calendar": "Calendar source missing.",
+      "invalid_learning_profile": "Invalid learning profile option.",
+      "invalid_subject_levels": "Enter unique subject=G/M/E assignments separated by semicolons or newlines.",
+      "invalid_feedback_notify": "Feedback requires a unique, available notify.mobile_app_<device> action, not a parent target.",
+      "invalid_feedback_user": "Expected a 32-character hexadecimal Home Assistant user ID."
     },
     "abort": {
       "single_instance_allowed": "Only one family entry is allowed.",
@@ -110,7 +149,7 @@
       },
       "child": {
         "title": "Configure child",
-        "description": "Age band: {band}; estimated budget for today without timetable: {budget} min. 0 = automatic. Select separate school sources and a writable personal To-do list.",
+        "description": "Age band: {band}; estimated time guide without timetable: {budget} min. Select school sources, a separate personal To-do list, and optional learning feedback.",
         "data": {
           "age_band": "Fallback age band",
           "exams": "Exam calendar",
@@ -118,19 +157,54 @@
           "homework": "Homework source",
           "todo": "Personal To-do list",
           "notify": "Notify entity or mobile_app action (optional)",
-          "budget_override": "Normal daily budget in minutes (0 = automatic)",
+          "budget_override": "Normal-day time guide (minutes; 0 = automatic)",
           "grade_planning": "Use grades to prioritize exam preparation",
           "deduct_homework": "Deduct homework from the learning budget",
           "homework_max_age": "Maximum age (days) of overdue homework",
-          "include_undated": "Include undated homework"
+          "include_undated": "Include undated homework",
+          "school_model": "School-day model",
+          "fallback_school_minutes": "Fallback school/care duration (minutes)",
+          "homework_model": "Homework model",
+          "homework_home_percent": "Homework share done at home (%)",
+          "school_type": "School type",
+          "grade_year": "Class year (0 = unspecified)",
+          "education_level": "Default educational level",
+          "subject_levels_text": "Subject-specific levels (optional)",
+          "budget_strategy": "Learning-time strategy",
+          "rest_day": "Weekly rest day",
+          "feedback_enabled": "Ask for session feedback",
+          "load_feedback": "Ask about learning workload",
+          "feedback_adaptive": "Apply feedback to learning plans",
+          "feedback_parent_help": "Notify parents if help is requested",
+          "feedback_frequency": "Workload question frequency",
+          "feedback_notify": "Companion app action for feedback (optional)",
+          "feedback_user": "Expected HA user ID for feedback (optional)"
         },
         "data_description": {
-          "homework": "WebUntis: sensor containing the homeworks list. Schulmanager: original homework To-do list.",
+          "homework": "WebUntis sensor with homeworks or original Schulmanager To-do list. Optional only when homework is done at school.",
           "age_band": "Used only without a birthday.",
           "grade_planning": "Changes priority, never increases the daily budget.",
           "deduct_homework": "Time deduction only; eligible homework remains in evening summaries.",
           "homework_max_age": "0 = current only, all = unlimited. 7 = default. Applies to personal copies too; homework due tomorrow is included in planning.",
-          "include_undated": "Without an original due or listing date; personal copies do not override the filter."
+          "include_undated": "Without an original due or listing date; personal copies do not override the filter.",
+          "school_model": "Automatic uses the timetable. Full-day uses a care-duration floor on weekdays because care may not appear in the timetable.",
+          "fallback_school_minutes": "0 = automatic (360 min, or 480 min for full-day). Also used as the weekday care floor in full-day mode.",
+          "homework_model": "At school: no home homework source required or read. Mixed: estimate the share done at home.",
+          "homework_home_percent": "Only used in mixed mode; 50 is an estimate, adjust as needed.",
+          "school_type": "Used to choose a default learning-method profile, not to increase time.",
+          "grade_year": "Used for age-appropriate instructions; only work with the teacher’s actual announced topics.",
+          "education_level": "Choose G, M, E, primary or upper secondary; automatic derives known school types.",
+          "subject_levels_text": "Format: Mathematics=M; French=E (G/M/E, semicolon or newline separated). Overrides the default for an unambiguous subject.",
+          "budget_strategy": "Flexible permits limited extra time for near exams on suitable days. Strict never exceeds the adjusted guide.",
+          "rest_day": "Automatic leaves Sunday free of generated sessions if all six preceding days had planned or completed sessions.",
+          "feedback_enabled": "Optional Companion app push with three answer buttons; completion is checked every five minutes.",
+          "load_feedback": "Optional evening question on learning days, within the shared two-prompt daily limit.",
+          "feedback_adaptive": "A secure response reduces future repetition; workload feedback may reduce the allowance. No automatic extra work after a response.",
+          "feedback_parent_help": "Only on the learner’s explicit help response.",
+          "feedback_frequency": "Shared daily limit of two session/workload prompts still applies.",
+          "feedback_notify": "Enter notify.mobile_app_<device>; if empty, the normal notification target is used when it is such an action.",
+          "feedback_user": "Recommended: bind responses to the child’s Home Assistant user ID (32 hexadecimal characters). Empty uses one-time response tokens only.",
+          "budget_override": "0 = automatic. May reduce the guide; high overrides cannot bypass the age/day-specific overload guard."
         }
       },
       "identity": {
@@ -242,7 +316,11 @@
       "invalid_homework": "Homework source missing or has an invalid format.",
       "invalid_notify": "Unknown or duplicate notification target.",
       "invalid_calendar": "Calendar source missing.",
-      "invalid_grade": "Invalid grade details or grade book unavailable."
+      "invalid_grade": "Invalid grade details or grade book unavailable.",
+      "invalid_learning_profile": "Invalid learning profile option.",
+      "invalid_subject_levels": "Enter unique subject=G/M/E assignments separated by semicolons or newlines.",
+      "invalid_feedback_notify": "Feedback requires a unique, available notify.mobile_app_<device> action, not a parent target.",
+      "invalid_feedback_user": "Expected a 32-character hexadecimal Home Assistant user ID."
     },
     "abort": {
       "single_instance_allowed": "Only one family entry is allowed.",
@@ -440,6 +518,65 @@
           "name": "Child (name or ID)",
           "description": "Omit the field for all children."
         }
+      }
+    }
+  },
+  "selector": {
+    "school_model": {
+      "options": {
+        "auto": "Automatic",
+        "half": "Half-day school",
+        "full": "Full-day school"
+      }
+    },
+    "homework_model": {
+      "options": {
+        "home": "Mostly at home",
+        "mixed": "Partly at school",
+        "school": "At school; no home homework"
+      }
+    },
+    "school_type": {
+      "options": {
+        "unknown": "Unspecified",
+        "primary": "Primary school",
+        "basic": "Basic secondary / Werkrealschule",
+        "intermediate": "Intermediate secondary",
+        "community": "Community school",
+        "gymnasium": "Gymnasium",
+        "vocational_gymnasium": "Vocational Gymnasium",
+        "other": "Other"
+      }
+    },
+    "education_level": {
+      "options": {
+        "auto": "Automatic / unspecified",
+        "G": "Basic level (G)",
+        "M": "Intermediate level (M)",
+        "E": "Advanced / Gymnasium level (E)",
+        "primary": "Primary school",
+        "upper": "Upper secondary"
+      }
+    },
+    "budget_strategy": {
+      "options": {
+        "flexible": "Flexible",
+        "strict": "Strict"
+      }
+    },
+    "rest_day": {
+      "options": {
+        "auto": "Automatic",
+        "saturday": "Saturday",
+        "sunday": "Sunday",
+        "none": "No fixed rest day"
+      }
+    },
+    "feedback_frequency": {
+      "options": {
+        "1": "Every learning day",
+        "3": "Up to three times per week",
+        "7": "Once per week"
       }
     }
   }

@@ -4,7 +4,10 @@ from homeassistant.components.sensor import SensorEntity
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.util import dt as dt_util
 from .const import DOMAIN, VERSION
-from .planning.budget import age_band, daily_budget
+from .planning.budget import age_band
+from .planning.pedagogy import day_plan
+from .models import digest
+import json
 from .grades.book import new_book, summary
 
 SCAN_INTERVAL = timedelta(minutes=1)
@@ -41,10 +44,19 @@ class BudgetSensor(ChildSensor):
     async def async_update(self):
         today = dt_util.now().date()
         state = self.child_state()
-        confirmed = state.get("budget_day") == today.isoformat() and state.get("budget_timetable") == self.profile["timetable"]
-        self._attr_native_value = daily_budget(self.profile, today, state.get("long_day", False) if confirmed else False)
-        self._attr_extra_state_attributes = {"age_band": age_band(self.profile.get("birthday"), self.profile.get("age_band", "13-15"), today),
-                                             "timetable_confirmed": confirmed}
+        confirmed = (state.get("budget_day") == today.isoformat()
+                     and state.get("budget_timetable") == self.profile["timetable"]
+                     and state.get("budget_profile") == digest(json.dumps(self.profile,sort_keys=True)))
+        fallback = day_plan(self.profile,today,[],dt_util.now().tzinfo,[],state)
+        self._attr_native_value = state["budget"] if confirmed else fallback.guide
+        self._attr_extra_state_attributes = {
+            "age_band": age_band(self.profile.get("birthday"),self.profile.get("age_band","13-15"),today),
+            "timetable_confirmed": confirmed and not state.get("timetable_fallback",False),
+            "school_minutes": state.get("school_minutes") if confirmed else fallback.school_minutes,
+            "planning_ceiling_minutes": state.get("ceiling") if confirmed else fallback.ceiling,
+            "overload": state.get("overload",False) if confirmed else False,
+            "rest_day": state.get("rest_day",False) if confirmed else fallback.rest,
+        }
 
 
 class GradeSensor(ChildSensor):

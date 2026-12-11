@@ -6,26 +6,6 @@ from .phases import phase, instruction, PHASES
 GAP_HINT = "Offene Themen aus der vorherigen Phase gezielt berücksichtigen."
 
 
-def allocate(candidates, remaining):
-    """Urgency first, one block per exam, with a second pass for spare time."""
-    result = {}
-    # At least 10 minutes per unit when possible, 5 minutes for a short review.
-    for exam, p in candidates:
-        if remaining < 5:
-            break
-        value = min(10, remaining // 5 * 5)
-        result[exam.key] = value
-        remaining -= value
-    for exam, p in candidates:
-        if exam.key not in result:
-            continue
-        cap = {1:15,2:25,3:30,4:30,5:15}[p]
-        extra = min(cap-result[exam.key], remaining // 5 * 5)
-        result[exam.key] += extra
-        remaining -= extra
-    return result
-
-
 def active_exams(exams, today):
     return [(e,p) for e in exams if (p:=phase((e.start.date()-today).days)) is not None]
 

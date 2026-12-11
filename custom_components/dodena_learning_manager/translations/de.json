@@ -17,7 +17,7 @@
       },
       "child": {
         "title": "Kind konfigurieren",
-        "description": "Altersgruppe: {band}; geschätztes heutiges Budget ohne Stundenplan: {budget} min. 0 = automatisch. Getrennte Schulquellen und eine beschreibbare persönliche To-do-Liste wählen.",
+        "description": "Altersgruppe: {band}; geschätzter Zeit-Richtwert ohne Stundenplan: {budget} min. Schulquellen, separate persönliche To-do-Liste und optionales Lernfeedback konfigurieren.",
         "data": {
           "age_band": "Altersgruppe ohne Geburtsdatum",
           "exams": "Prüfungskalender / Arbeiten",
@@ -25,19 +25,54 @@
           "homework": "Hausaufgabenquelle",
           "todo": "Persönliche To-do-Liste",
           "notify": "Push-Entität oder mobile_app-Aktion (optional)",
-          "budget_override": "Normales Tagesbudget in Minuten (0 = automatisch)",
+          "budget_override": "Zeit-Richtwert am normalen Schultag (Minuten; 0 = automatisch)",
           "grade_planning": "Noten bei der Prüfungsvorbereitung berücksichtigen",
           "deduct_homework": "Hausaufgaben vom Lernbudget abziehen",
           "homework_max_age": "Maximales Alter (Tage) überfälliger Hausaufgaben",
-          "include_undated": "Undatierte Hausaufgaben berücksichtigen"
+          "include_undated": "Undatierte Hausaufgaben berücksichtigen",
+          "school_model": "Schultagsmodell",
+          "fallback_school_minutes": "Ersatzwert Schul-/Betreuungsdauer (Minuten)",
+          "homework_model": "Hausaufgabenmodell",
+          "homework_home_percent": "Hausaufgabenanteil zu Hause (%)",
+          "school_type": "Schulform",
+          "grade_year": "Klassenstufe (0 = nicht angegeben)",
+          "education_level": "Standard-Bildungsniveau",
+          "subject_levels_text": "Fachbezogene Niveaustufen (optional)",
+          "budget_strategy": "Lernzeitstrategie",
+          "rest_day": "Wöchentlicher Erholungstag",
+          "feedback_enabled": "Rückmeldung nach Lerneinheiten einholen",
+          "load_feedback": "Empfundene Lernbelastung abfragen",
+          "feedback_adaptive": "Lernplanung durch Feedback anpassen",
+          "feedback_parent_help": "Eltern bei Hilfewunsch informieren",
+          "feedback_frequency": "Häufigkeit der Belastungsabfrage",
+          "feedback_notify": "Companion-App-Aktion für Feedback (optional)",
+          "feedback_user": "Erwartete HA-Benutzer-ID für Feedback (optional)"
         },
         "data_description": {
-          "homework": "WebUntis: Sensor mit dem Attribut homeworks. Schulmanager: originale Hausaufgaben-To-do-Liste.",
+          "homework": "WebUntis-Sensor mit homeworks oder originale Schulmanager-To-do-Liste. Nur bei Hausaufgaben in der Schule optional.",
           "age_band": "Nur ohne Geburtsdatum verwendet.",
           "grade_planning": "Ändert die Priorität, erhöht niemals das Tagesbudget.",
           "deduct_homework": "Nur Zeitabzug; Hausaufgaben bleiben in der Abendübersicht sichtbar, wenn sie den Filtern entsprechen.",
           "homework_max_age": "0 = nur aktuelle, all = unbegrenzt. 7 = Standard. Gilt auch bei persönlichen Kopien; morgen fällige Aufgaben zählen zur Planung.",
-          "include_undated": "Ohne originales Fälligkeits- oder Listendatum; persönliche Kopien heben den Filter nicht auf."
+          "include_undated": "Ohne originales Fälligkeits- oder Listendatum; persönliche Kopien heben den Filter nicht auf.",
+          "school_model": "Automatisch nutzt den Stundenplan. Ganztag berücksichtigt werktags eine Mindestbetreuungsdauer, weil Betreuung im Stundenplan fehlen kann.",
+          "fallback_school_minutes": "0 = automatisch (360 min bzw. 480 min bei Ganztag). Im Ganztagsmodus auch werktägliche Mindestbetreuungsdauer.",
+          "homework_model": "In der Schule: keine häusliche Hausaufgabenquelle nötig; sie wird nicht abgefragt. Teilweise: Anteil zu Hause schätzen.",
+          "homework_home_percent": "Nur im gemischten Modell; 50 ist ein Schätzwert, bei Bedarf anpassen.",
+          "school_type": "Dient zur Wahl des Lernmethodenprofils, nicht zur Erhöhung der Lernzeit.",
+          "grade_year": "Für passende Lernhinweise; nur den tatsächlich angekündigten Stoff verwenden.",
+          "education_level": "G, M, E, Grundschule oder Oberstufe; automatisch bei eindeutigem Schulmodell.",
+          "subject_levels_text": "Format: Mathematik=M; Französisch=E (G/M/E, Semikolon oder Zeilenumbruch). Überschreibt das Standardniveau bei eindeutigem Fach.",
+          "budget_strategy": "Flexibel erlaubt bei nahen Prüfungen und geeigneten Tagen begrenzte Zusatzzeit. Strikt überschreitet den angepassten Richtwert nicht.",
+          "rest_day": "Automatisch lässt Sonntag frei von erzeugten Lerneinheiten, wenn an allen sechs Vortagen Einheiten geplant oder erledigt wurden.",
+          "feedback_enabled": "Optionaler Companion-App-Push mit drei Antwortschaltflächen; Abschluss wird alle fünf Minuten geprüft.",
+          "load_feedback": "Optionale Abendfrage an Lerntagen, innerhalb der gemeinsamen Grenze von zwei Rückfragen pro Tag.",
+          "feedback_adaptive": "Sicher-Rückmeldung reduziert weitere Wiederholungen; Belastungsfeedback kann den Zeitrahmen verkleinern. Keine automatische Mehrarbeit nach einer Antwort.",
+          "feedback_parent_help": "Nur bei ausdrücklich gewünschter Hilfe durch das Kind.",
+          "feedback_frequency": "Die gemeinsame Grenze von zwei Lern-/Belastungsfragen pro Tag gilt weiterhin.",
+          "feedback_notify": "notify.mobile_app_<Gerät> eingeben; leer = normaler Push-Empfänger, falls dieser eine solche Aktion ist.",
+          "feedback_user": "Empfohlen: Antworten an die Home-Assistant-Benutzer-ID des Kindes binden (32 Hex-Zeichen). Leer = nur einmalig gültige Antwortkennung.",
+          "budget_override": "0 = automatisch. Kann den Richtwert reduzieren; hohe Werte umgehen die alters- und tagesabhängige Belastungsgrenze nicht."
         }
       },
       "identity": {
@@ -57,7 +92,11 @@
       "unsupported_todo": "Die Zielliste benötigt Erstellen, Ändern, Löschen, Fälligkeitsdatum und Beschreibung.",
       "invalid_homework": "Hausaufgabenquelle fehlt oder liefert nicht das erwartete Format.",
       "invalid_notify": "Unbekannter oder doppelt zugeordneter Push-Empfänger.",
-      "invalid_calendar": "Kalenderquelle fehlt."
+      "invalid_calendar": "Kalenderquelle fehlt.",
+      "invalid_learning_profile": "Ungültige Lernprofil-Einstellung.",
+      "invalid_subject_levels": "Eindeutige Fach=G/M/E-Zuordnungen mit Semikolon oder Zeilenumbruch eingeben.",
+      "invalid_feedback_notify": "Feedback benötigt eine eindeutige verfügbare notify.mobile_app_<Gerät>-Aktion, keinen Eltern-Empfänger.",
+      "invalid_feedback_user": "Erwartet wird eine 32-stellige hexadezimale Home-Assistant-Benutzer-ID."
     },
     "abort": {
       "single_instance_allowed": "Nur eine Familieninstanz ist erlaubt.",
@@ -110,7 +149,7 @@
       },
       "child": {
         "title": "Kind konfigurieren",
-        "description": "Altersgruppe: {band}; geschätztes heutiges Budget ohne Stundenplan: {budget} min. 0 = automatisch. Getrennte Schulquellen und eine beschreibbare persönliche To-do-Liste wählen.",
+        "description": "Altersgruppe: {band}; geschätzter Zeit-Richtwert ohne Stundenplan: {budget} min. Schulquellen, separate persönliche To-do-Liste und optionales Lernfeedback konfigurieren.",
         "data": {
           "age_band": "Altersgruppe ohne Geburtsdatum",
           "exams": "Prüfungskalender / Arbeiten",
@@ -118,19 +157,54 @@
           "homework": "Hausaufgabenquelle",
           "todo": "Persönliche To-do-Liste",
           "notify": "Push-Entität oder mobile_app-Aktion (optional)",
-          "budget_override": "Normales Tagesbudget in Minuten (0 = automatisch)",
+          "budget_override": "Zeit-Richtwert am normalen Schultag (Minuten; 0 = automatisch)",
           "grade_planning": "Noten bei der Prüfungsvorbereitung berücksichtigen",
           "deduct_homework": "Hausaufgaben vom Lernbudget abziehen",
           "homework_max_age": "Maximales Alter (Tage) überfälliger Hausaufgaben",
-          "include_undated": "Undatierte Hausaufgaben berücksichtigen"
+          "include_undated": "Undatierte Hausaufgaben berücksichtigen",
+          "school_model": "Schultagsmodell",
+          "fallback_school_minutes": "Ersatzwert Schul-/Betreuungsdauer (Minuten)",
+          "homework_model": "Hausaufgabenmodell",
+          "homework_home_percent": "Hausaufgabenanteil zu Hause (%)",
+          "school_type": "Schulform",
+          "grade_year": "Klassenstufe (0 = nicht angegeben)",
+          "education_level": "Standard-Bildungsniveau",
+          "subject_levels_text": "Fachbezogene Niveaustufen (optional)",
+          "budget_strategy": "Lernzeitstrategie",
+          "rest_day": "Wöchentlicher Erholungstag",
+          "feedback_enabled": "Rückmeldung nach Lerneinheiten einholen",
+          "load_feedback": "Empfundene Lernbelastung abfragen",
+          "feedback_adaptive": "Lernplanung durch Feedback anpassen",
+          "feedback_parent_help": "Eltern bei Hilfewunsch informieren",
+          "feedback_frequency": "Häufigkeit der Belastungsabfrage",
+          "feedback_notify": "Companion-App-Aktion für Feedback (optional)",
+          "feedback_user": "Erwartete HA-Benutzer-ID für Feedback (optional)"
         },
         "data_description": {
-          "homework": "WebUntis: Sensor mit dem Attribut homeworks. Schulmanager: originale Hausaufgaben-To-do-Liste.",
+          "homework": "WebUntis-Sensor mit homeworks oder originale Schulmanager-To-do-Liste. Nur bei Hausaufgaben in der Schule optional.",
           "age_band": "Nur ohne Geburtsdatum verwendet.",
           "grade_planning": "Ändert die Priorität, erhöht niemals das Tagesbudget.",
           "deduct_homework": "Nur Zeitabzug; Hausaufgaben bleiben in der Abendübersicht sichtbar, wenn sie den Filtern entsprechen.",
           "homework_max_age": "0 = nur aktuelle, all = unbegrenzt. 7 = Standard. Gilt auch bei persönlichen Kopien; morgen fällige Aufgaben zählen zur Planung.",
-          "include_undated": "Ohne originales Fälligkeits- oder Listendatum; persönliche Kopien heben den Filter nicht auf."
+          "include_undated": "Ohne originales Fälligkeits- oder Listendatum; persönliche Kopien heben den Filter nicht auf.",
+          "school_model": "Automatisch nutzt den Stundenplan. Ganztag berücksichtigt werktags eine Mindestbetreuungsdauer, weil Betreuung im Stundenplan fehlen kann.",
+          "fallback_school_minutes": "0 = automatisch (360 min bzw. 480 min bei Ganztag). Im Ganztagsmodus auch werktägliche Mindestbetreuungsdauer.",
+          "homework_model": "In der Schule: keine häusliche Hausaufgabenquelle nötig; sie wird nicht abgefragt. Teilweise: Anteil zu Hause schätzen.",
+          "homework_home_percent": "Nur im gemischten Modell; 50 ist ein Schätzwert, bei Bedarf anpassen.",
+          "school_type": "Dient zur Wahl des Lernmethodenprofils, nicht zur Erhöhung der Lernzeit.",
+          "grade_year": "Für passende Lernhinweise; nur den tatsächlich angekündigten Stoff verwenden.",
+          "education_level": "G, M, E, Grundschule oder Oberstufe; automatisch bei eindeutigem Schulmodell.",
+          "subject_levels_text": "Format: Mathematik=M; Französisch=E (G/M/E, Semikolon oder Zeilenumbruch). Überschreibt das Standardniveau bei eindeutigem Fach.",
+          "budget_strategy": "Flexibel erlaubt bei nahen Prüfungen und geeigneten Tagen begrenzte Zusatzzeit. Strikt überschreitet den angepassten Richtwert nicht.",
+          "rest_day": "Automatisch lässt Sonntag frei von erzeugten Lerneinheiten, wenn an allen sechs Vortagen Einheiten geplant oder erledigt wurden.",
+          "feedback_enabled": "Optionaler Companion-App-Push mit drei Antwortschaltflächen; Abschluss wird alle fünf Minuten geprüft.",
+          "load_feedback": "Optionale Abendfrage an Lerntagen, innerhalb der gemeinsamen Grenze von zwei Rückfragen pro Tag.",
+          "feedback_adaptive": "Sicher-Rückmeldung reduziert weitere Wiederholungen; Belastungsfeedback kann den Zeitrahmen verkleinern. Keine automatische Mehrarbeit nach einer Antwort.",
+          "feedback_parent_help": "Nur bei ausdrücklich gewünschter Hilfe durch das Kind.",
+          "feedback_frequency": "Die gemeinsame Grenze von zwei Lern-/Belastungsfragen pro Tag gilt weiterhin.",
+          "feedback_notify": "notify.mobile_app_<Gerät> eingeben; leer = normaler Push-Empfänger, falls dieser eine solche Aktion ist.",
+          "feedback_user": "Empfohlen: Antworten an die Home-Assistant-Benutzer-ID des Kindes binden (32 Hex-Zeichen). Leer = nur einmalig gültige Antwortkennung.",
+          "budget_override": "0 = automatisch. Kann den Richtwert reduzieren; hohe Werte umgehen die alters- und tagesabhängige Belastungsgrenze nicht."
         }
       },
       "identity": {
@@ -242,7 +316,11 @@
       "invalid_homework": "Hausaufgabenquelle fehlt oder liefert nicht das erwartete Format.",
       "invalid_notify": "Unbekannter oder doppelt zugeordneter Push-Empfänger.",
       "invalid_calendar": "Kalenderquelle fehlt.",
-      "invalid_grade": "Ungültige Notenangaben oder Notenbuch nicht verfügbar."
+      "invalid_grade": "Ungültige Notenangaben oder Notenbuch nicht verfügbar.",
+      "invalid_learning_profile": "Ungültige Lernprofil-Einstellung.",
+      "invalid_subject_levels": "Eindeutige Fach=G/M/E-Zuordnungen mit Semikolon oder Zeilenumbruch eingeben.",
+      "invalid_feedback_notify": "Feedback benötigt eine eindeutige verfügbare notify.mobile_app_<Gerät>-Aktion, keinen Eltern-Empfänger.",
+      "invalid_feedback_user": "Erwartet wird eine 32-stellige hexadezimale Home-Assistant-Benutzer-ID."
     },
     "abort": {
       "single_instance_allowed": "Nur eine Familieninstanz ist erlaubt.",
@@ -440,6 +518,65 @@
           "name": "Kind (Name oder ID)",
           "description": "Feld weglassen, um alle Kinder auszuwählen."
         }
+      }
+    }
+  },
+  "selector": {
+    "school_model": {
+      "options": {
+        "auto": "Automatisch",
+        "half": "Halbtagsschule",
+        "full": "Ganztagsschule"
+      }
+    },
+    "homework_model": {
+      "options": {
+        "home": "Überwiegend zu Hause",
+        "mixed": "Teilweise in der Schule",
+        "school": "In der Schule; keine häuslichen Hausaufgaben"
+      }
+    },
+    "school_type": {
+      "options": {
+        "unknown": "Nicht angegeben",
+        "primary": "Grundschule",
+        "basic": "Haupt-/Werkrealschule",
+        "intermediate": "Realschule",
+        "community": "Gemeinschaftsschule",
+        "gymnasium": "Gymnasium",
+        "vocational_gymnasium": "Berufliches Gymnasium",
+        "other": "Sonstige"
+      }
+    },
+    "education_level": {
+      "options": {
+        "auto": "Automatisch / nicht angegeben",
+        "G": "Grundlegendes Niveau (G)",
+        "M": "Mittleres Niveau (M)",
+        "E": "Erweitertes / gymnasiales Niveau (E)",
+        "primary": "Grundschule",
+        "upper": "Gymnasiale Oberstufe"
+      }
+    },
+    "budget_strategy": {
+      "options": {
+        "flexible": "Flexibel",
+        "strict": "Strikt"
+      }
+    },
+    "rest_day": {
+      "options": {
+        "auto": "Automatisch",
+        "saturday": "Samstag",
+        "sunday": "Sonntag",
+        "none": "Kein fester Erholungstag"
+      }
+    },
+    "feedback_frequency": {
+      "options": {
+        "1": "An jedem Lerntag",
+        "3": "Maximal dreimal pro Woche",
+        "7": "Einmal pro Woche"
       }
     }
   }

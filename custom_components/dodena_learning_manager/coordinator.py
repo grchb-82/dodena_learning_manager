@@ -1,14 +1,18 @@
 """Scheduled family planning and evening summaries, serialized per entry."""
 import asyncio
 import logging
+import json
 from datetime import timedelta, time
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.event import async_track_time_interval, async_track_time_change
-from .models import exam_events, source_stage, text
+from .models import exam_events, source_stage, text, digest
 from .providers.ha import HomeAssistantProvider
 from .providers.homework import HomeworkPolicy, assess_homework, accounted_effort
-from .planning.budget import school_day, daily_budget
-from .planning.daily import GAP_HINT, active_exams, allocate, task_fields, task_key
+from .planning.budget import school_day, school_periods
+from .planning.pedagogy import day_plan, session_need, allocate_needs, level_for, LEVEL_HINTS, needs_homework_source, home_fraction
+from .feedback.history import latest_for, workload_factor
+from .feedback.manager import FeedbackManager, EVENT
+from .planning.daily import GAP_HINT, active_exams, task_fields, task_key
 from .task_sync import TaskSync
 from .grades.book import prioritize, new_book
 
@@ -38,8 +42,10 @@ class LearningManager:
         self.lock = asyncio.Lock()
         self.unsubs = []
         self.stopping = False
+        self.feedback = FeedbackManager(self)
 
     def start(self):
+        self.unsubs.append(self.hass.bus.async_listen(EVENT, self.feedback.on_event))
         self.unsubs.append(async_track_time_interval(self.hass,self.tick,timedelta(minutes=5)))
         for hour,minute in ((6,30),(19,0)):
             self.unsubs.append(async_track_time_change(self.hass,self.tick,hour=hour,minute=minute,second=0))
@@ -59,6 +65,18 @@ class LearningManager:
             now = dt_util.now()
             if self.stopping:
                 return
+            # Poll feedback independently of planning slots, including after school.
+            try:
+                await self.feedback.prune_inactive(now)
+            except Exception as exc:
+                _LOGGER.warning("Feedback retention interrupted (%s)", type(exc).__name__)
+            for profile in self.config["children"]:
+                if self.stopping:
+                    return
+                try:
+                    await self.feedback.poll(profile, now)
+                except Exception as exc:
+                    _LOGGER.warning("Feedback polling interrupted (%s)", type(exc).__name__)
             if time(6,30) <= now.time() < time(18,30):
                 for profile in self.config["children"]:
                     if self.stopping:
@@ -79,9 +97,7 @@ class LearningManager:
         key = today.isoformat()
         state = self.store.child(profile)
         # On config changes, replan once without resetting ownership or completion history.
-        from .models import digest
-        import json
-        fingerprint = digest("homework-v2", json.dumps(profile,sort_keys=True))
+        fingerprint = digest("pedagogy-v1", json.dumps(profile,sort_keys=True))
         if state.get("config") != fingerprint:
             state.pop("morning",None)
             state.pop("afternoon",None)
@@ -94,6 +110,13 @@ class LearningManager:
         lessons = await self.api.calendar(profile["timetable"],today,now.tzinfo,2)
         long,end = school_day(lessons,today,now.tzinfo)
         ready = now >= end + timedelta(minutes=30) if end else now.time() >= time(15,30)
+        if profile.get("school_model") == "full" and today.weekday() < 5:
+            # Teaching calendars often omit after-school care. Use actual
+            # start/end when present and the configured full-day care floor.
+            periods = school_periods(lessons,today,now.tzinfo)
+            start = min((s for s,_ in periods), default=now.replace(hour=8,minute=0,second=0,microsecond=0))
+            care_end = start + timedelta(minutes=int(profile.get("fallback_school_minutes",0)) or 480)
+            ready = now >= max(end or start,care_end) + timedelta(minutes=30)
         if not first and not ready:
             return
         await self.plan(profile,now,lessons,long)
@@ -102,7 +125,7 @@ class LearningManager:
             state["afternoon"] = key
         await self.store.save()
 
-    async def plan(self,profile,now,lessons,long,reset_homework=False):
+    async def plan(self,profile,now,lessons,long,reset_homework=False,allow_new=True):
         today,tz = now.date(),now.tzinfo
         iso = today.isoformat()
         # All sources must be valid before any To-do or ledger mutation.
@@ -112,7 +135,8 @@ class LearningManager:
             items = await self.api.todos(profile["todo"],True)
         with source_stage("homework_source_failed"):
             policy = HomeworkPolicy.from_profile(profile)
-            homework = assess_homework(profile["provider"],await self.api.homework(profile),items,today,tz,policy)
+            source = await self.api.homework(profile) if needs_homework_source(profile) else []
+            homework = assess_homework(profile["provider"],source,items,today,tz,policy)
         sync = TaskSync(self.api,self.store,self.entry.entry_id,profile)
         await sync.observe(items,today)
         await self.cleanup_old_targets(profile, sync)
@@ -128,8 +152,21 @@ class LearningManager:
         known = {e.key:e for e in exams}
         missing = sync.state["missing"]
         gaps = set()
+        cleanup_pending = set()
+        cutoff = (today-timedelta(days=90)).isoformat()
         for key,r in list(sync.scoped_records().items()):
             exam_id = r["exam"]
+            # Completed sessions are evidence for spaced learning and feedback.
+            # Keep completed list items; prune only old local ownership records.
+            if r.get("completed_on"):
+                if r["exam_day"] < cutoff:
+                    del sync.records[key]
+                continue
+            if r.get("attempted") and not r.get("uid") and r["exam_day"] < cutoff:
+                # Old unresolved creates are kept as tombstones for 90 days;
+                # do not permanently block later school terms.
+                del sync.records[key]
+                continue
             if exam_id in known:
                 missing.pop(exam_id,None)
             else:
@@ -138,85 +175,157 @@ class LearningManager:
             changed = exam_id in known and phases.get(exam_id) != r["phase"]
             absent_confirmed = exam_id not in known and missing[exam_id] < iso
             if expired or changed or absent_confirmed:
-                if changed and not r.get("completed_on") and not r.get("dismissed"):
+                if changed and not r.get("dismissed"):
                     gaps.add(exam_id)
-                await sync.delete(key)
+                await sync.delete(key, open_only=True)
+                if key in sync.records:
+                    cleanup_pending.add(key)
         # Invalidate estimates from the old policy, never the task ledger.
         accounted_effort(sync.state, profile, policy, homework, today, reset_homework)
         records = sync.scoped_records()
-        budget = daily_budget(profile,today,long)
-        sync.state.update(budget_day=iso, budget=budget, long_day=long, budget_timetable=profile["timetable"])
-        available = max(0,budget-sync.state["effort"]-spent)
-        # Retained tasks from temporarily missing exams or unconfirmed cleanup
-        # can still be due today. Reserve their time instead of overbooking.
-        retained = {k: r for k, r in records.items()
+        day = day_plan(profile,today,lessons,tz,active,sync.state)
+        factor = workload_factor(profile,sync.state,today)
+        budget = min(day.guide, int(day.guide*factor))
+        ceiling = min(day.ceiling, int(day.ceiling*factor))
+        sync.state.update(budget_day=iso, budget=budget, ceiling=ceiling, long_day=long,
+                          budget_timetable=profile["timetable"], budget_profile=digest(json.dumps(profile,sort_keys=True)),
+                          school_minutes=day.school_minutes,
+                          timetable_fallback=day.timetable_fallback, rest_day=day.rest)
+        effort = sync.state["effort"]
+        sync.state["homework_estimated_home"] = (homework.minutes*home_fraction(profile)+99)//100
+        # Keep retained unresolved tasks reserved even when due in the future:
+        # an unknown remote write must not permit excessive task counts.
+        tombstones = {k for k,r in records.items() if r.get("attempted") and not r.get("uid")
+                      and r["exam_day"] < iso}
+        retained = {k:r for k,r in records.items()
                     if not r.get("completed_on") and not r.get("dismissed")
-                    and phases.get(r["exam"]) != r["phase"]}
-        reserved = 0
-        for key, record in retained.items():
-            item = sync.find(items, key)
-            observed_due = str((item or {}).get("due") or record["due"])[:10]
-            if min(record["due"], observed_due) <= iso:
-                reserved += record["minutes"]
-        available = max(0, available - reserved)
+                    and phases.get(r["exam"]) != r["phase"] and k not in tombstones}
+        reserved = sum(max(r["minutes"],r.get("pending_update",{}).get("minutes",0)) for r in retained.values())
+        available = max(0,ceiling-effort-spent-reserved)
+        regular = max(0,budget-effort-spent-reserved)
+        completed_today = sum(r.get("completed_on")==iso for r in records.values())
+        slots = max(0,day.task_cap-len(retained)-max(completed_today,len(spent_sessions)))
         blocked_exams = {r["exam"] for r in retained.values()}
-        candidates = []
+        candidates, needs, selected, feedbacks = [], {}, {}, {}
+        relief = sync.state.get("relief_day") == iso
+        if any(r.get("pending_update") for r in records.values() if not r.get("completed_on") and not r.get("dismissed")):
+            allow_new = False
         for exam,p in active:
             if exam.key in blocked_exams:
                 continue
-            relevant = [r for r in records.values() if r["exam"]==exam.key and r["phase"]==p]
-            if any(r.get("completed_on")==iso or (r.get("dismissed") and r["due"]==iso) for r in relevant):
+            all_related = [r for r in records.values() if r["exam"]==exam.key]
+            relevant = [(k,r) for k,r in records.items() if r["exam"]==exam.key and r["phase"]==p]
+            if any(r.get("dismissed") and r["due"]==iso for _,r in relevant):
                 continue
-            candidates.append((exam,p))
-        # Prioritize the nearest exam while respecting the daily budget.
-        if profile.get("grade_planning", False):
-            candidates = prioritize(candidates, sync.state.get("grade_book", new_book()), today)
-        allocations = allocate(candidates,available)
-        for exam,p in active:
-            related = [(k,r) for k,r in sync.scoped_records().items() if r["exam"]==exam.key and r["phase"]==p]
-            pending = [(k,r) for k,r in related if not r.get("completed_on") and not r.get("dismissed")]
-            count = sum(bool(r.get("completed_on")) for _,r in related)
-            minutes = allocations.get(exam.key,0)
+            pending = [(k,r) for k,r in relevant if not r.get("completed_on") and not r.get("dismissed")]
             if pending:
-                # At most one unfinished session per exam. Carry it instead of copying.
-                key,r = min(pending,key=lambda pair:pair[1]["due"])
-                if not minutes:
-                    # Defer rather than piling up extra work. On exam day the
-                    # previous phase will be removed instead of studied late.
-                    # An unconfirmed creation must not be retried without budget.
-                    if r.get("uid"):
-                        await sync.upsert(key,{**r,"due":(today+timedelta(days=1)).isoformat()},today)
-                    continue
-            elif minutes:
-                key = task_key(exam,p,today,profile["todo"])
-            else:
+                selected[exam.key] = min(pending,key=lambda pair:(pair[1]["due"],pair[0]))
+            scope = digest(exam.study_subject,exam.details)
+            feedback = latest_for(profile,sync.state,exam.key,scope,today)
+            feedbacks[exam.key] = feedback
+            minutes = session_need(exam,p,today,all_related,feedback,day)
+            if factor < 1:
+                minutes = int(minutes*factor)//5*5
+            if day.rest:
+                minutes = 0
+            # Immediate feedback may change or remove pending tasks, but never
+            # fill liberated time with replacement work or enlarge other tasks.
+            if relief or not allow_new:
+                if exam.key not in selected:
+                    minutes = 0
+                else:
+                    minutes = min(minutes,selected[exam.key][1]["minutes"])
+            if minutes:
+                needs[exam.key] = minutes
+                candidates.append((exam,p))
+        if profile.get("grade_planning",False):
+            candidates = prioritize(candidates,sync.state.get("grade_book",new_book()),today)
+        allocations = allocate_needs(candidates,available,slots,needs,regular,today)
+        chosen = {selected[e][0] for e in allocations if e in selected}
+        # Remove no-longer-needed owned open work instead of hiding a backlog
+        # under tomorrow's date. Never remove completed or foreign items.
+        uncertain = len(cleanup_pending - tombstones)
+        for key,record in list(sync.scoped_records().items()):
+            if record.get("completed_on") or record.get("dismissed") or key in chosen or key in retained or key in tombstones:
                 continue
-            # A repeated plan must not erase the previous-phase reminder from
-            # an unfinished task, including records from older releases.
+            await sync.delete(key,open_only=True)
+            if key in sync.records:
+                uncertain += 1
+        if uncertain:
+            # A failed cleanup may have consumed the available slots/time.
+            # Defer all new writes until the next successful reconciliation.
+            allocations = {}
+        for exam,p in active:
+            minutes = allocations.get(exam.key,0)
+            if not minutes:
+                continue
+            related = [(k,r) for k,r in sync.scoped_records().items() if r["exam"]==exam.key and r["phase"]==p]
+            count = sum(bool(r.get("completed_on")) for _,r in related)
+            pending = selected.get(exam.key)
+            if pending:
+                key,r = pending
+            else:
+                key = task_key(exam,p,today,profile["todo"])
             gap = exam.key in gaps or (bool(pending) and (
-                r.get("gap", False) or GAP_HINT in r.get("details", "").splitlines()))
-            fields = task_fields(exam,p,count,minutes,today,gap,lesson_hint(exam,lessons,today,tz))
+                r.get("gap",False) or GAP_HINT in r.get("details", "").splitlines()))
+            level = level_for(profile,exam)
+            hints = [lesson_hint(exam,lessons,today,tz),LEVEL_HINTS.get(level,"")]
+            feedback = feedbacks.get(exam.key)
+            if feedback and feedback["answer"] == "help":
+                hints.append("Eine vertraute Person um Unterstützung bitten; gemeinsam ein Beispiel klären.")
+            elif feedback and feedback["answer"] == "secure":
+                hints.append("Nur kurz selbst überprüfen, was noch sicher sitzt; keine zusätzliche Wiederholung erzwingen.")
+            elif feedback and feedback["answer"] == "practice":
+                hints.append("Gezielt die zuletzt unsicheren Stellen üben, nicht den gesamten Stoff wiederholen.")
+            if profile.get("grade_year",0):
+                hints.append(f"Nur passende Aufgaben aus dem Stoff der Klassenstufe {profile['grade_year']} verwenden.")
+            if minutes >= 20:
+                hints.append("Nach der Einheit eine kurze Pause einlegen.")
+            fields = task_fields(exam,p,count,minutes,today,gap,"\n".join(h for h in hints if h))
+            if feedback and feedback["answer"] == "help":
+                fields["title"] = f"Lernen: {exam.study_subject[:75]} – Gemeinsam offene Fragen klären ({minutes} min)"
+            elif feedback and feedback["answer"] == "secure":
+                fields["title"] = f"Lernen: {exam.study_subject[:75]} – Kurze Kontrollwiederholung ({minutes} min)"
+            fields["level"] = level
+            fields["scope"] = digest(exam.study_subject,exam.details)
             await sync.upsert(key,fields,today)
-        live_exam_ids = {r["exam"] for r in sync.records.values()}
+        live_exam_ids = {r["exam"] for r in sync.records.values() if not r.get("completed_on")}
         sync.state["missing"] = {k:v for k,v in missing.items() if k in live_exam_ids}
+        history = sync.state.setdefault("learning_days",{})
+        open_today = any(not r.get("completed_on") and not r.get("dismissed") and r["due"] <= iso
+                         for k,r in sync.scoped_records().items() if k not in tombstones)
+        history[iso] = bool(spent or allocations or open_today)
+        recent = (today-timedelta(days=14)).isoformat()
+        sync.state["learning_days"] = {k:v for k,v in history.items() if k >= recent}
+        overload = effort+spent+reserved > ceiling
+        overload_days = sync.state.setdefault("overload_days",{})
+        if overload:
+            overload_days[iso] = True
+        else:
+            overload_days.pop(iso,None)
+        sync.state["overload_days"] = {k:v for k,v in overload_days.items() if k >= recent}
+        sync.state["overload"] = overload
         await self.store.save()
-        return {"budget_minutes": budget, "homework_minutes": sync.state["effort"],
+        return {"budget_minutes": budget, "planning_ceiling_minutes": ceiling,
+                "homework_minutes": effort, "school_minutes": day.school_minutes,
+                "timetable_fallback": day.timetable_fallback, "rest_day": day.rest,
+                "overload": overload, "unconfirmed_cleanup": uncertain, "workload_factor": factor, "max_daily_sessions": day.task_cap,
                 "completed_minutes": spent, "reserved_minutes": reserved,
                 "available_minutes": available, "upcoming_exams": len(active),
                 "allocated_minutes": sum(allocations.values()),
                 "homework_counts": homework.counts,
                 "homework_current_minutes": homework.minutes,
-                "homework_deducted": policy.deduct,
+                "homework_deducted": policy.deduct and needs_homework_source(profile),
                 "homework_max_age": policy.max_age,
                 "homework_include_undated": policy.include_undated,
-                "planning_reason": ("allocated" if allocations else
-                    "no_upcoming_exams" if not active else
-                    "homework_budget_exhausted" if available < 5 and sync.state["effort"] > 0 and budget-sync.state["effort"] < 5 else
+                "planning_reason": ("task_cleanup_unconfirmed" if uncertain else "allocated" if allocations else
+                    "no_upcoming_exams" if not active else "rest_day" if day.rest else
+                    "homework_budget_exhausted" if available < 5 and effort > 0 and ceiling-effort < 5 else
                     "insufficient_budget" if available < 5 else "no_eligible_sessions")}
 
     async def cleanup_old_targets(self, profile, sync):
         """Only remove confirmed open owned tasks from an unassigned old target."""
-        protected = {p[k] for p in self.config["children"] for k in ("todo", "homework", "exams", "timetable")}
+        protected = {p.get(k) for p in self.config["children"] for k in ("todo", "homework", "exams", "timetable")}
         targets = {r["target"] for r in sync.records.values()} - protected
         for target in sorted(targets):
             previous = TaskSync(self.api, self.store, self.entry.entry_id, {**profile, "todo": target})
@@ -241,7 +350,8 @@ class LearningManager:
             item = sync.find(items,key)
             if item and item["status"] == "needs_action" and str(item.get("due") or record["due"])[:10] <= today.isoformat():
                 lines.append(text(item["summary"]))
-        homework = assess_homework(profile["provider"],await self.api.homework(profile),items,today,now.tzinfo,HomeworkPolicy.from_profile(profile), evening=True)
+        source = await self.api.homework(profile) if needs_homework_source(profile) else []
+        homework = assess_homework(profile["provider"],source,items,today,now.tzinfo,HomeworkPolicy.from_profile(profile), evening=True)
         lines.extend("Hausaufgabe: "+h.title for h in homework.items)
         return lines
 
@@ -263,8 +373,17 @@ class LearningManager:
         today = now.date().isoformat()
         self.store.data["sent"] = {k:v for k,v in self.store.data["sent"].items() if k >= (now.date()-timedelta(days=7)).isoformat()}
         sections = []
+        warnings = []
         failures = []
+        cutoff = (now.date()-timedelta(days=6)).isoformat()
         for profile in self.config["children"]:
+            state = self.store.data["children"].get(profile["id"],{})
+            over_days = {k for k in state.get("overload_days",{}) if k >= cutoff}
+            if profile.get("load_feedback"):
+                over_days.update(r["day"] for r in state.get("feedback",{}).get("history",[])
+                                 if r["kind"] == "load" and r["answer"] == "over" and r["day"] >= cutoff)
+            if len(over_days) >= 2:
+                warnings.append((state,profile["name"] + ": Wiederholt hohe Lernbelastung. Entlastung und Prioritäten gemeinsam besprechen."))
             try:
                 lines = await self.open_tasks(profile,now)
             except Exception:
@@ -280,9 +399,21 @@ class LearningManager:
             return  # try again for a complete family summary
         if failures:
             sections.append("Daten nicht verfügbar: "+", ".join(failures))
-        message = format_lines(sections,3500,bullet=False)
         for target in self.config.get("parents",[]):
+            receipt = "parents|"+target
+            if receipt in self.store.data["sent"].get(today,{}):
+                continue
+            # A late workload response can trigger tomorrow's summary. Send at
+            # most one overload reminder per child/parent per seven days.
+            pending = [(state,line) for state,line in warnings
+                       if state.get("overload_notices",{}).get(target,"") < cutoff]
+            message = format_lines([line for _,line in pending]+sections,3500,bullet=False)
             await self.send_once(today,"parents",target,"📚 Schulischer Tagesabschluss",message)
+            if receipt in self.store.data["sent"].get(today,{}) and pending:
+                for state,_ in pending:
+                    state.setdefault("overload_notices",{})[target] = today
+                await self.store.save()
+
 
 
 def format_lines(lines,limit,bullet=True):

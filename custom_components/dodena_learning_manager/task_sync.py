@@ -1,11 +1,11 @@
 """Reconcile only tasks owned by this config entry and child.
 
-The ledger is saved before creation. On ambiguous service results no same-day
-blind retry is made. Every destructive action re-reads the exact UID + marker.
+The ledger is saved before creation. On ambiguous creation results no
+blind retry is made before confirmation. Every destructive action re-reads the exact UID + marker.
 """
 from datetime import date
 from .const import MARKER
-from .models import DataError, digest
+from .models import DataError
 
 
 class TaskSync:
@@ -38,21 +38,32 @@ class TaskSync:
         return item
 
     async def observe(self,items,today):
+        changed = False
         for key, record in self.records.items():
             if record["target"] != self.target:
                 continue
+            previous = dict(record)
             item = self.find(items,key)
             if item:
                 record["uid"] = item["uid"]
+                proposal = record.get("pending_update")
+                if proposal and self.payload_matches(item,self.payload(key,{**record,**proposal})):
+                    record.update(proposal)
+                    record.pop("pending_update",None)
+                elif proposal and item["status"] == "completed":
+                    # No reliable duration if completion raced a remote edit.
+                    record["minutes"] = max(record["minutes"],proposal["minutes"])
+                    record.pop("pending_update",None)
                 if item["status"] == "completed":
                     if not record.get("completed_on"):
-                        # If the provider exposes no completion timestamp, use
-                        # the scheduled date (not a later observation date).
+                        # A newly observed completion without a timestamp is
+                        # charged today, including a late completion. This
+                        # errs on the side of not assigning extra work.
                         value = str(item.get("completed") or "")[:10]
                         try:
                             completed = date.fromisoformat(value)
                         except ValueError:
-                            completed = min(today, date.fromisoformat(record["due"]))
+                            completed = today
                         record["completed_on"] = min(today, completed).isoformat()
                 else:
                     record.pop("completed_on",None)
@@ -60,10 +71,18 @@ class TaskSync:
             elif record.get("uid") and not record.get("completed_on"):
                 # A user-deleted item is not blindly recreated.
                 record["dismissed"] = True
-        await self.store.save()
+                record.pop("pending_update",None)
+            changed |= previous != record
+        if changed:
+            await self.store.save()
 
     def payload(self,key,record):
         return {"item":record["title"],"due_date":record["due"],"description":self.marker(key)+"\n"+record["details"]}
+
+    @staticmethod
+    def payload_matches(item,payload):
+        return (item["summary"] == payload["item"] and item.get("description") == payload["description"]
+                and str(item.get("due"))[:10] == payload["due_date"])
 
     async def upsert(self,key,fields,today):
         record = self.records.get(key)
@@ -75,23 +94,43 @@ class TaskSync:
         items = await self.api.todos(self.target,True)
         item = self.find(items,key)
         if item and item["status"] == "completed":
+            proposal = record.pop("pending_update",None)
+            if proposal:
+                record["minutes"] = max(record["minutes"],proposal["minutes"])
             record.update(uid=item["uid"],completed_on=today.isoformat())
             await self.store.save()
             return
         if item is None and record.get("uid"):
             record["dismissed"] = True
+            record.pop("pending_update",None)
             await self.store.save()
             return
-        if item is None and record.get("attempted") == today.isoformat():
+        if item is None and record.get("attempted"):
+            # Never blindly duplicate a still-unconfirmed remote creation.
             return
-        record.update(fields)
-        payload = self.payload(key,record)
+        payload = self.payload(key,{**record,**fields})
         if item:
+            previous = dict(record)
             record["uid"] = item["uid"]
-            await self.store.save()
-            if item["summary"] != payload["item"] or item.get("description") != payload["description"] or str(item.get("due")) != payload["due_date"]:
-                await self.api.change(self.target,item["uid"],{"rename":payload.pop("item"),**payload})
+            wrote = not self.payload_matches(item,payload)
+            if wrote:
+                record["pending_update"] = dict(fields)
+                await self.store.save()
+                await self.api.change(self.target,item["uid"],{"rename":payload["item"],
+                                      "due_date":payload["due_date"],"description":payload["description"]})
+                item = self.find(await self.api.todos(self.target,True),key)
+                if not item or not self.payload_matches(item,payload):
+                    # Keep the durable proposal for reconciliation. Do not
+                    # commit the new duration or continue assigning work.
+                    raise DataError("Unconfirmed task update")
+            record.update(fields)
+            record.pop("pending_update",None)
+            if item["status"] == "completed":
+                record["completed_on"] = today.isoformat()
+            if wrote or record != previous:
+                await self.store.save()
         else:
+            record.update(fields)
             record["attempted"] = today.isoformat()
             await self.store.save()
             await self.api.add(self.target,payload)
