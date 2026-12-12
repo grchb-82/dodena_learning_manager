@@ -10,6 +10,8 @@ from .task_sync import TaskSync
 from .planning.pedagogy import LIMITS
 from .planning.preparation import decide, report
 from .feedback.history import latest_for
+from .journal.core import snapshot, completed_today as manual_completed, records_for
+from .journal.planning import assess as assess_journal
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -89,11 +91,9 @@ def preparation_snapshot(profile, state, today, previous, by_exam, unconfirmed):
     cap = LIMITS[band][1]
     result = []
     for old in previous:
-        context = {k:old[k] for k in ("exam_key","scope","subject","exam_date","assessment","level")}
+        context = {k:old[k] for k in ("exam_key","scope","subject","exam_date","assessment","level","source_topics","title") if k in old}
         key = context["exam_key"]
-        related = [r for r in state.get("records",{}).values() if r["exam"] == key]
-        feedback = latest_for(profile,state,key,context["scope"],today)
-        decision = decide(context,today,related,feedback,band,cap)
+        related, feedback, decision, _ = assess_journal(profile,state,context,today,band,cap)
         confirmed = by_exam.get(key,0)
         reason = old["reason"]
         if key in unconfirmed:
@@ -111,8 +111,11 @@ def preparation_snapshot(profile, state, today, previous, by_exam, unconfirmed):
             reason = decision.reason
         else:
             reason = "awaiting_replan"
-        row = report(context,today,related,feedback,band,cap,profile.get("rest_day","auto"),
+        row = report(context,today,records_for(state,context),feedback,band,cap,profile.get("rest_day","auto"),
                      decision,reason,confirmed)
+        row["journal_progress"] = snapshot(state,context,today)
+        if decision.reason == "preparation_complete":
+            row["next_study_date"] = None
         row["allocated_minutes"] = old["allocated_minutes"]
         row["confirmed_open_minutes"] = confirmed
         result.append(row)
@@ -149,6 +152,7 @@ async def run_plan(manager, profile, now, trigger, lessons=None, long_day=None, 
                 spent = state.setdefault("spent_sessions", {})
                 spent.update({k:r["minutes"] for k,r in sync.records.items()
                               if r.get("completed_on") == now.date().isoformat()})
+                spent.update(manual_completed(state,now.date()))
                 result["completed_minutes"] = sum(spent.values())
             if "exam_preparation" in result:
                 result["exam_preparation"] = preparation_snapshot(
@@ -191,6 +195,10 @@ async def refresh_progress(manager,profile,now,items=None):
     result = diag.get("result")
     today = now.date().isoformat()
     if result is None or diag.get("started","")[:10] != today:
+        if not state.get("records"):
+            return
+        sync = TaskSync(manager.api,manager.store,manager.entry.entry_id,profile)
+        await sync.observe(items if items is not None else await manager.api.todos(profile["todo"],True),now.date())
         return
     try:
         if items is None:
@@ -203,6 +211,7 @@ async def refresh_progress(manager,profile,now,items=None):
                 profile,state,now.date(),result["exam_preparation"],by_exam,unconfirmed)
         spent = dict(state.get("spent_sessions",{})) if state.get("spent_day") == today else {}
         spent.update({k:r["minutes"] for k,r in sync.records.items() if r.get("completed_on") == today})
+        spent.update(manual_completed(state,now.date()))
         counts["completed_minutes"] = sum(spent.values())
         spent_changed = state.get("spent_day") == today and state.get("spent_sessions",{}) != spent
         if spent_changed:

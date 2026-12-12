@@ -168,3 +168,354 @@ refresh_sources:
       required: false
       selector:
         text: {}
+log_study:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    subject:
+      required: true
+      selector:
+        text: {}
+    date:
+      required: true
+      selector:
+        date: {}
+    minutes:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 360
+          step: 1
+          mode: box
+    method:
+      required: true
+      selector:
+        select:
+          options:
+          - orientation
+          - guided_study
+          - retrieval
+          - application
+          - review
+          - mixed_practice
+          - error_correction
+          - self_explanation
+          - reading
+    exam_id:
+      required: false
+      selector:
+        text: {}
+    topic:
+      required: false
+      selector:
+        text: {}
+    note:
+      required: false
+      selector:
+        text: {}
+    answer:
+      required: false
+      selector:
+        select:
+          options:
+          - unknown
+          - secure
+          - practice
+          - help
+    evidence_type:
+      required: false
+      selector:
+        select:
+          options:
+          - confidence
+          - self_check
+          - external_check
+    activity_id:
+      required: false
+      selector:
+        text: {}
+    correct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          mode: box
+    questions:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          mode: box
+update_study:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    subject:
+      required: true
+      selector:
+        text: {}
+    date:
+      required: true
+      selector:
+        date: {}
+    minutes:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 360
+          step: 1
+          mode: box
+    method:
+      required: true
+      selector:
+        select:
+          options:
+          - orientation
+          - guided_study
+          - retrieval
+          - application
+          - review
+          - mixed_practice
+          - error_correction
+          - self_explanation
+          - reading
+    exam_id:
+      required: false
+      selector:
+        text: {}
+    topic:
+      required: false
+      selector:
+        text: {}
+    note:
+      required: false
+      selector:
+        text: {}
+    answer:
+      required: false
+      selector:
+        select:
+          options:
+          - unknown
+          - secure
+          - practice
+          - help
+    evidence_type:
+      required: false
+      selector:
+        select:
+          options:
+          - confidence
+          - self_check
+          - external_check
+    activity_id:
+      required: true
+      selector:
+        text: {}
+    correct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          mode: box
+    questions:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          mode: box
+delete_study:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    activity_id:
+      required: true
+      selector:
+        text: {}
+get_journal:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    exam_id:
+      required: false
+      selector:
+        text: {}
+    offset:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: 1
+          mode: box
+    limit:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          mode: box
+set_journal_topics:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    exam_id:
+      required: true
+      selector:
+        text: {}
+    topics:
+      required: true
+      selector:
+        text: {}
+set_goal_exemption:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    exam_id:
+      required: true
+      selector:
+        text: {}
+    topic:
+      required: true
+      selector:
+        text: {}
+    reason:
+      required: true
+      selector:
+        text: {}
+set_journal_retention:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    days:
+      required: true
+      selector:
+        number:
+          min: 30
+          max: 1095
+          step: 1
+          mode: box
+link_journal_grade:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    exam_id:
+      required: true
+      selector:
+        text: {}
+    grade_id:
+      required: true
+      selector:
+        text: {}
+log_own_study:
+  fields:
+    child:
+      required: true
+      selector:
+        text: {}
+    subject:
+      required: true
+      selector:
+        text: {}
+    date:
+      required: true
+      selector:
+        date: {}
+    minutes:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 360
+          step: 1
+          mode: box
+    method:
+      required: true
+      selector:
+        select:
+          options:
+          - orientation
+          - guided_study
+          - retrieval
+          - application
+          - review
+          - mixed_practice
+          - error_correction
+          - self_explanation
+          - reading
+    exam_id:
+      required: false
+      selector:
+        text: {}
+    topic:
+      required: false
+      selector:
+        text: {}
+    note:
+      required: false
+      selector:
+        text: {}
+    answer:
+      required: false
+      selector:
+        select:
+          options:
+          - unknown
+          - secure
+          - practice
+          - help
+    evidence_type:
+      required: false
+      selector:
+        select:
+          options:
+          - confidence
+          - self_check
+          - external_check
+    activity_id:
+      required: false
+      selector:
+        text: {}
+    correct:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          mode: box
+    questions:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          mode: box

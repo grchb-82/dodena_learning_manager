@@ -10,6 +10,7 @@ from ..diagnostics import run_plan, activity, notification_result, family_notifi
 from ..notifications import parent_targets
 from .history import data_for, prune, can_ask_load, recipient
 from ..providers.companion import feedback_route, response_user
+from ..journal.core import sync_records
 
 _LOGGER = logging.getLogger(__name__)
 EVENT = "mobile_app_notification_action"
@@ -76,11 +77,15 @@ class FeedbackManager:
             record["feedback_seen"] = today
             await manager.store.save()
             if self.quota(data, today):
+                checked = record.get("method") in ("retrieval","application","review","mixed_practice","error_correction")
+                question = ("Wie ist die Selbstkontrolle am Ende deiner Übung ausgefallen? Falls du keine gemacht hast, musst du nicht antworten." if checked
+                            else "Wie sicher fühlst du dich nach dieser Übung?")
                 await self.ask(profile, data, now, "session", {
                     "task": key, "exam": record["exam"], "phase": record["phase"],
                     "completed_on": record["completed_on"], "scope": record.get("scope"),
-                    "target_list": profile["todo"],
-                }, "Wie sicher fühlst du dich nach dieser Übung?\n" + record["title"][:180])
+                    "target_list": profile["todo"], "goal": record.get("goal"),
+                    "completion_revision": record.get("completion_revision"), "evidence_type": "self_check" if checked else "confidence",
+                }, question + "\n" + record["title"][:180])
         had_work = bool(completed or (state.get("budget_day") == today and max(state.get("effort", 0), state.get("homework_estimated_home",0)) > 0))
         if (load_enabled and time(19) <= now.time() < time(20,30) and had_work
                 and self.quota(data, today) and can_ask_load(profile, data, now.date())):
@@ -109,8 +114,10 @@ class FeedbackManager:
         data["sent"].append({"day": now.date().isoformat(), "kind": kind})
         # Durable one-shot request, persisted before any remote send.
         await self.manager.store.save()
+        labels = ( {"secure":"Alles richtig", "practice":"Noch unsicher", "help":"Ich brauche Hilfe"}
+                   if request.get("evidence_type") == "self_check" else ANSWERS[kind])
         actions = [{"action": f"{PREFIX}{token}_{answer}", "title": label}
-                   for answer, label in ANSWERS[kind].items()]
+                   for answer, label in labels.items()]
         try:
             await self.manager.api.notify_actions(recipient(profile), "DODENA Learning Manager", message, actions, expected=route)
         except Exception as exc:
@@ -157,14 +164,17 @@ class FeedbackManager:
             sync = TaskSync(manager.api, manager.store, manager.entry.entry_id, profile)
             record = sync.scoped_records().get(request["task"])
             if (not record or record.get("completed_on") != request["completed_on"]
-                    or record.get("scope") != request.get("scope")):
+                    or record.get("scope") != request.get("scope")
+                    or record.get("goal") != request.get("goal")
+                    or record.get("completion_revision") != request.get("completion_revision")):
                 return
             item = sync.find(await manager.api.todos(profile["todo"], True), request["task"])
             if not item or item["status"] != "completed":
                 return
-        row = {k: request[k] for k in ("kind", "task", "exam", "phase", "completed_on", "scope") if k in request}
+        row = {k: request[k] for k in ("kind", "task", "exam", "phase", "completed_on", "scope", "evidence_type", "goal", "completion_revision") if k in request}
         row.update(answer=answer, day=now.date().isoformat(), at=now.timestamp())
         previous = deepcopy(data)
+        old_journal = deepcopy(state.get("journal"))
         old_relief = state.get("relief_day")
         data["pending"].pop(token)
         data["history"].append(row)
@@ -172,10 +182,15 @@ class FeedbackManager:
         adaptive = profile.get("feedback_adaptive", True)
         if adaptive and answer in ("secure", "over") and state.get("budget_day") == now.date().isoformat():
             state["relief_day"] = now.date().isoformat()
+        sync_records(state,now.date())
         try:
             await manager.store.save()
         except Exception:
             state["feedback"] = previous
+            if old_journal is None:
+                state.pop("journal",None)
+            else:
+                state["journal"] = old_journal
             if old_relief is None:
                 state.pop("relief_day", None)
             else:

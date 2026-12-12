@@ -5,6 +5,7 @@ from .coordinator import LearningManager
 from .grades.actions import register, unregister
 from .manual import register as register_manual, unregister as unregister_manual
 from .providers.companion import migrate_profile
+from .journal.actions import register as register_journal, unregister as unregister_journal
 
 PLATFORMS = ["sensor", "button"]
 
@@ -28,6 +29,7 @@ async def async_setup_entry(hass,entry):
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     register(hass, manager)
     register_manual(hass, manager)
+    register_journal(hass, manager)
     manager.start()
     return True
 
@@ -41,6 +43,7 @@ async def async_unload_entry(hass,entry):
         return False
     entry.runtime_data.stopping = True
     unregister_manual(hass)
+    unregister_journal(hass)
     unregister(hass)
     await entry.runtime_data.stop()
     return True

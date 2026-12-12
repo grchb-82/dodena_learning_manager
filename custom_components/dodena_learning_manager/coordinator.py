@@ -19,6 +19,9 @@ from .grades.book import prioritize, new_book
 from .diagnostics import afternoon_time, run_plan, activity, notification_result, family_notification_result, refresh_progress
 from .notifications import FamilyNotifications, settings, due, child_target, parent_targets, format_lines
 from .providers.companion import same_target
+from .journal.core import sync_records, completed_today as manual_completed, records_for, snapshot, METHODS
+from .journal.planning import assess as assess_journal
+from .journal.statistics import preferred_method
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -96,6 +99,9 @@ class LearningManager:
                         _LOGGER.warning("Planning skipped or interrupted for profile %s (%s)",profile["id"][:8],type(exc).__name__)
             now = dt_util.now()
             if not self.stopping:
+                # Retention also covers profiles that are no longer active.
+                if any([sync_records(state,now.date()) for state in self.store.data["children"].values()]):
+                    await self.store.save()
                 try:
                     await self.notifications.tick(now)
                 except Exception as exc:
@@ -114,7 +120,7 @@ class LearningManager:
         state = self.store.child(profile)
         # On config changes, replan once without resetting ownership or completion history.
         planning_profile = {k:v for k,v in profile.items() if k not in ("notify_exam_reminders","notify_after_school","notify_evening_summary")}
-        fingerprint = digest("pedagogy-v2", json.dumps(planning_profile,sort_keys=True))
+        fingerprint = digest("pedagogy-v3", json.dumps(planning_profile,sort_keys=True))
         if state.get("config") != fingerprint:
             state.pop("morning",None)
             state.pop("afternoon",None)
@@ -176,6 +182,7 @@ class LearningManager:
         spent_sessions = sync.state.setdefault("spent_sessions", {})
         spent_sessions.update({key: r["minutes"] for key, r in sync.records.items()
                                if r.get("completed_on") == iso})
+        spent_sessions.update(manual_completed(sync.state,today))
         spent = sum(spent_sessions.values())
         await self.store.save()
         active = active_exams(exams,today)
@@ -238,7 +245,7 @@ class LearningManager:
         slots = max(0,day.task_cap-len(retained)-max(completed_today,len(spent_sessions)))
         blocked_exams = {r["exam"] for r in retained.values()}
         candidates, needs, selected, feedbacks = [], {}, {}, {}
-        assessments, reasons = {}, {}
+        assessments, reasons, goals = {}, {}, {}
         relief = sync.state.get("relief_day") == iso
         if any(r.get("pending_update") for r in records.values() if not r.get("completed_on") and not r.get("dismissed")):
             allow_new = False
@@ -246,10 +253,9 @@ class LearningManager:
             context = context_for(exam, level_for(profile, exam))
             # Completed evidence belongs to the child/exam, not the current
             # personal list. Open ownership and writes remain list-scoped.
-            all_related = [r for r in sync.records.values() if r["exam"] == exam.key]
-            feedback = latest_for(profile,sync.state,exam.key,context["scope"],today)
+            all_related, feedback, decision, goal = assess_journal(profile,sync.state,context,today,day.band,day.session_cap)
+            goals[exam.key] = goal
             feedbacks[exam.key] = feedback
-            decision = decide(context,today,all_related,feedback,day.band,day.session_cap)
             assessments[exam.key] = (context, decision)
             reasons[exam.key] = decision.reason
             if exam.key in blocked_exams:
@@ -260,6 +266,8 @@ class LearningManager:
                 reasons[exam.key] = "session_dismissed"
                 continue
             pending = [(k,r) for k,r in relevant if not r.get("completed_on") and not r.get("dismissed")]
+            if (relief or not allow_new) and goal is not None:
+                pending = [(k,r) for k,r in pending if r.get("goal") == goal]
             if pending:
                 selected[exam.key] = min(pending,key=lambda pair:(pair[1]["due"],pair[0]))
             minutes = decision.minutes
@@ -333,6 +341,28 @@ class LearningManager:
             if assessments[exam.key][1].reason == "limited_preparation":
                 fields["title"] = f"Lernen: {exam.study_subject[:75]} – Kurzer Lernstandscheck ({minutes} min)"
                 fields["details"] += "\nOhne Unterlagen prüfen, was bereits gelingt; nur die erkannten Lücken notieren oder kurz üben."
+            fields["subject"] = exam.study_subject[:80]
+            fields["method"] = METHODS[p][count % len(METHODS[p])]
+            fields["goal"] = goals[exam.key]
+            if fields["goal"]:
+                fields["details"] += "\nLernziel: " + fields["goal"] + "\nNur dieses Lernziel bearbeiten; keine zusätzlichen Themen verlangen."
+            if p >= 3:
+                fields["details"] += "\nZum Abschluss kurz ohne Unterlagen prüfen und Antworten mit den Lernmaterialien vergleichen."
+            if feedback and feedback["answer"] == "help":
+                fields["method"] = "guided_study"
+            elif assessments[exam.key][1].reason == "limited_preparation" or (feedback and feedback["answer"] == "secure"):
+                fields["method"] = "retrieval"
+            # A cautious preference from comparable archived exams can change
+            # the method, never the number or duration of assignments.
+            if profile.get("grade_planning") and p in (3,4) and not feedback and assessments[exam.key][1].reason != "limited_preparation":
+                preference = preferred_method(sync.state,today,assessments[exam.key][0])
+                if preference:
+                    instructions = {"retrieval":"Wissen ohne Unterlagen abrufen und danach vergleichen",
+                                    "application":"Passende Anwendungsaufgaben aus dem Lernstoff bearbeiten",
+                                    "error_correction":"Eigene Fehler erklären und gezielt korrigieren"}
+                    fields["method"] = preference
+                    fields["title"] = f"Lernen: {exam.study_subject[:75]} – {instructions[preference]} ({minutes} min)"
+                    fields["details"] += "\nSchwerpunkt: " + instructions[preference] + ". Keine zusätzliche Lernzeit."
             fields["level"] = level
             fields["scope"] = digest(exam.study_subject,exam.details)
             await sync.upsert(key,fields,today)
@@ -366,9 +396,13 @@ class LearningManager:
                           "insufficient_budget" if remaining < 5 else
                           "daily_task_limit" if len(allocations) >= slots else
                           "insufficient_budget")
-            related = [r for r in sync.records.values() if r["exam"] == exam.key]
-            preparations.append(report(context,today,related,feedbacks[exam.key],day.band,
-                                       day.session_cap,profile.get("rest_day","auto"),decision,reason,assigned))
+            related = records_for(sync.state,context)
+            row = report(context,today,related,feedbacks[exam.key],day.band,
+                         day.session_cap,profile.get("rest_day","auto"),decision,reason,assigned)
+            row["journal_progress"] = snapshot(sync.state,context,today)
+            if reason == "preparation_complete":
+                row["next_study_date"] = None
+            preparations.append(row)
         await self.store.save()
         return {"exam_preparation": preparations, "budget_minutes": budget, "planning_ceiling_minutes": ceiling,
                 "homework_minutes": effort, "school_minutes": day.school_minutes,

@@ -21,7 +21,7 @@ def context_for(exam, level="auto"):
         assessment = "unknown"
     return {"exam_key": exam.key, "scope": digest(exam.study_subject, exam.details),
             "subject": exam.study_subject[:80], "exam_date": exam.start.date().isoformat(),
-            "assessment": assessment, "level": level}
+            "assessment": assessment, "level": level, "source_topics": list(exam.topics), "title": exam.title[:240]}
 
 
 def completion_date(record):
@@ -104,7 +104,7 @@ def decide(context, today, records, feedback, band, session_cap):
     reason = "scheduled_review"
     if knowledge == "secure":
         # Never use a lack of historical minutes to override positive feedback.
-        if age < (2 if days == 1 else max(3, spacing)):
+        if age < (2 if days == 1 else max(5 if feedback.get("evidence_type") == "external_check" else 4 if feedback.get("evidence_type") == "self_check" else 3, spacing)):
             return SessionDecision(0, "mastery_feedback", knowledge, status)
         base = 5 if days == 1 else min(base, 10)
     elif knowledge in ("practice", "help"):

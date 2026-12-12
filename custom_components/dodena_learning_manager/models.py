@@ -64,6 +64,7 @@ class Exam:
     details: str
     subject: str = ""
     kind: str = ""
+    topics: tuple[str, ...] = ()
 
     @property
     def study_subject(self):
@@ -93,8 +94,20 @@ def exam_events(rows, source, tz, provider=None):
             subject = description_field(description, "Fach")
             kind = description_field(description, "Art")
             kind = re.sub(r"\s*\(#[0-9a-fA-F]{6,8}\)$", "", kind)
-        out[key] = Exam(key, title, start, end, text(description)[:700], subject, kind)
+        out[key] = Exam(key, title, start, end, text(description)[:700], subject, kind, exam_topics(description))
     return sorted(out.values(), key=lambda e: (e.start, e.title, e.key))
+
+
+def exam_topics(description):
+    """Only explicitly labelled syllabus lists; never infer topics from a title."""
+    if not isinstance(description,str):
+        return ()
+    labels = [m.group(1).strip() for line in description.splitlines()
+              if (m := re.fullmatch(r"[ \t]*(?:Prüfungsstoff|Themen|Topics):[ \t]*(.+)",line,re.I))]
+    if len(labels) != 1:
+        return ()
+    topics = tuple(dict.fromkeys(text(t) for t in labels[0].split(";") if text(t)))
+    return topics if len(topics) <= 20 and all(len(t) <= 160 for t in topics) else ()
 
 
 def description_field(description, label):

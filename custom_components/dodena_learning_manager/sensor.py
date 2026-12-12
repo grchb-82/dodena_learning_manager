@@ -10,6 +10,7 @@ from .planning.pedagogy import day_plan
 from .models import digest
 import json
 from .grades.book import new_book, summary
+from .journal.core import totals
 
 SCAN_INTERVAL = timedelta(minutes=1)
 
@@ -18,7 +19,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     manager = entry.runtime_data
     async_add_entities([entity for profile in manager.config["children"]
                         for entity in (BudgetSensor(manager, profile), GradeSensor(manager, profile),
-                                       *diagnostic_entities(manager, profile))] + [FamilyNotificationSensor(manager)], True)
+                                       *diagnostic_entities(manager, profile), *journal_entities(manager,profile))] + [FamilyNotificationSensor(manager)], True)
 
 
 class ChildSensor(SensorEntity):
@@ -90,7 +91,7 @@ ENUM_OPTIONS = {
                         "timetable_source_failed","personal_todo_source_failed","homework_source_failed",
                         "review_interval","mastery_feedback","daily_need_met","feedback_relief",
                         "session_dismissed","daily_task_limit","workload_reduced","planning_deferred",
-                        "limited_preparation","scheduled_review","awaiting_replan"],
+                        "limited_preparation","scheduled_review","awaiting_replan","preparation_complete"],
     "current_learning_phase": ["orientation","development","practice","consolidation","final_review","multiple","no_exams"],
     "preparation_status": ["limited_preparation","preparation_recorded","secure_feedback","practice_needed","help_needed","multiple","no_exams"],
     "knowledge_status": ["unknown","secure","practice","help","multiple","no_exams"],
@@ -228,3 +229,56 @@ class FamilyNotificationSensor(SensorEntity):
         row = self.manager.store.data.get("family_notification",{})
         self._attr_native_value = datetime.fromisoformat(row["at"]) if row.get("at") else None
         self._attr_extra_state_attributes = {k:row[k] for k in ("kind","status") if k in row}
+
+
+JOURNAL_PROGRESS = {"preparation_progress":"progress", "preparation_target":"target",
+                    "topics_worked":"worked_percent", "topics_checked":"checked_percent",
+                    "topics_verified":"verified_percent"}
+JOURNAL_TOTALS = {"journal_today":"today", "journal_week":"week", "journal_month":"month",
+                  "journal_school_year":"school_year", "journal_sessions":"sessions",
+                  "journal_archived":"archived"}
+
+
+def journal_entities(manager,profile):
+    return [JournalSensor(manager,profile,key) for key in (*JOURNAL_PROGRESS,*JOURNAL_TOTALS,
+             "preparation_gap","journal_open_goals","journal_closed_goals")]
+
+
+class JournalSensor(ChildSensor):
+    # Exam progress, like grades, is personal and should be deliberately enabled.
+    _attr_entity_registry_enabled_default = False
+    _attr_icon = "mdi:book-clock-outline"
+
+    def __init__(self,manager,profile,key):
+        super().__init__(manager,profile,key)
+        self.key=key
+        if key in JOURNAL_PROGRESS or key=="preparation_gap":
+            self._attr_native_unit_of_measurement="%" if key!="preparation_gap" else "pp"
+        elif key in JOURNAL_TOTALS and JOURNAL_TOTALS[key] in ("today","week","month","school_year"):
+            self._attr_native_unit_of_measurement="min"
+
+    async def async_update(self):
+        state=self.child_state(); now=dt_util.now(); key=self.key
+        self._attr_native_value=None
+        self._attr_extra_state_attributes={}
+        if key in JOURNAL_TOTALS:
+            value=totals(state,now.date())
+            self._attr_native_value=value[JOURNAL_TOTALS[key]]
+            return
+        diag=state.get("diagnostics",{})
+        if diag.get("started", "")[:10]!=now.date().isoformat():
+            return
+        rows=[r for r in diag.get("result",{}).get("exam_preparation",[]) if "journal_progress" in r]
+        rows.sort(key=lambda r:(r["exam_date"],r["subject"],r["exam_key"]))
+        def value(row):
+            p=row["journal_progress"]
+            if key=="preparation_gap":
+                return max(0,p["target"]-p["progress"])
+            if key in ("journal_open_goals","journal_closed_goals"):
+                return p["open_goals" if key=="journal_open_goals" else "closed_goals"]
+            return p.get(JOURNAL_PROGRESS[key])
+        if rows:
+            self._attr_native_value=value(rows[0])
+            self._attr_extra_state_attributes={"as_of":diag.get("progress_at"),"stale":bool(diag.get("progress_stale")),
+                "exams":[{"subject":r["subject"],"date":r["exam_date"],"value":value(r),
+                          "known_topics":r["journal_progress"]["known_topics"]} for r in rows]}

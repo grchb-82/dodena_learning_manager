@@ -3,9 +3,10 @@
 The ledger is saved before creation. On ambiguous creation results no
 blind retry is made before confirmation. Every destructive action re-reads the exact UID + marker.
 """
-from datetime import date
+from datetime import date, datetime
 from .const import MARKER
 from .models import DataError
+from .journal.core import sync_records
 
 
 class TaskSync:
@@ -65,14 +66,23 @@ class TaskSync:
                         except ValueError:
                             completed = today
                         record["completed_on"] = min(today, completed).isoformat()
+                        record["completion_revision"] = record.get("completion_revision",0)+1
+                        try:
+                            stamp = datetime.fromisoformat(str(item.get("completed") or ""))
+                            if stamp.tzinfo and stamp.date() <= today:
+                                record["completed_at"] = stamp.isoformat()
+                        except ValueError:
+                            pass
                 else:
                     record.pop("completed_on",None)
+                    record.pop("completed_at",None)
                 record.pop("dismissed",None)
             elif record.get("uid") and not record.get("completed_on"):
                 # A user-deleted item is not blindly recreated.
                 record["dismissed"] = True
                 record.pop("pending_update",None)
             changed |= previous != record
+        changed = sync_records(self.state,today) or changed
         if changed:
             await self.store.save()
 
@@ -97,7 +107,8 @@ class TaskSync:
             proposal = record.pop("pending_update",None)
             if proposal:
                 record["minutes"] = max(record["minutes"],proposal["minutes"])
-            record.update(uid=item["uid"],completed_on=today.isoformat())
+            record.update(uid=item["uid"],completed_on=today.isoformat(),
+                          completion_revision=record.get("completion_revision",0)+1)
             await self.store.save()
             return
         if item is None and record.get("uid"):
@@ -127,6 +138,7 @@ class TaskSync:
             record.pop("pending_update",None)
             if item["status"] == "completed":
                 record["completed_on"] = today.isoformat()
+                record["completion_revision"] = record.get("completion_revision",0)+1
             if wrote or record != previous:
                 await self.store.save()
         else:

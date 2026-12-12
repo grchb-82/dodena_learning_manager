@@ -410,7 +410,8 @@
           "planning_deferred": "Weitere Planung zurückgestellt",
           "limited_preparation": "Bisher geringe Prüfungsvorbereitung",
           "scheduled_review": "Wiederholung vorgesehen",
-          "awaiting_replan": "Nächste Planung abwarten"
+          "awaiting_replan": "Nächste Planung abwarten",
+          "preparation_complete": "Vorbereitungsziele abgeschlossen"
         }
       },
       "homework_effort": {
@@ -493,6 +494,48 @@
           "multiple": "Unterschiedlicher Kenntnisstand",
           "no_exams": "Keine Prüfungen"
         }
+      },
+      "preparation_progress": {
+        "name": "Vorbereitungsfortschritt Ist"
+      },
+      "preparation_target": {
+        "name": "Vorbereitungsfortschritt Soll"
+      },
+      "preparation_gap": {
+        "name": "Vorbereitungsrückstand"
+      },
+      "topics_worked": {
+        "name": "Bearbeitete Lerninhalte"
+      },
+      "topics_checked": {
+        "name": "Lerninhalte mit gemeldeter erfolgreicher Kontrolle"
+      },
+      "topics_verified": {
+        "name": "Lerninhalte mit gemeldeter externer Kontrolle"
+      },
+      "journal_today": {
+        "name": "Lernjournal Lernzeit heute"
+      },
+      "journal_week": {
+        "name": "Lernjournal Lernzeit diese Woche"
+      },
+      "journal_month": {
+        "name": "Lernjournal Lernzeit diesen Monat"
+      },
+      "journal_school_year": {
+        "name": "Lernjournal Lernzeit dieses Schuljahr"
+      },
+      "journal_sessions": {
+        "name": "Lernjournal absolvierte Aktivitäten"
+      },
+      "journal_archived": {
+        "name": "Lernjournal archivierte Prüfungen"
+      },
+      "journal_open_goals": {
+        "name": "Offene Lernziele"
+      },
+      "journal_closed_goals": {
+        "name": "Abgeschlossene Lernziele"
       }
     },
     "button": {
@@ -675,6 +718,288 @@
         "child": {
           "name": "Kind (Name oder ID)",
           "description": "Feld weglassen, um alle Kinder auszuwählen."
+        }
+      }
+    },
+    "log_study": {
+      "name": "Eigene Lernarbeit erfassen",
+      "description": "Eigene Lernarbeit erfassen",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "subject": {
+          "name": "Schulfach",
+          "description": "Schulfach"
+        },
+        "date": {
+          "name": "Lerndatum",
+          "description": "Lerndatum"
+        },
+        "minutes": {
+          "name": "Angegebene Lernminuten",
+          "description": "Angegebene Lernminuten"
+        },
+        "method": {
+          "name": "Lernmethode",
+          "description": "Lernmethode"
+        },
+        "exam_id": {
+          "name": "Journal-Prüfungs-ID",
+          "description": "Journal-Prüfungs-ID"
+        },
+        "topic": {
+          "name": "Exaktes Lernziel",
+          "description": "Exaktes Lernziel"
+        },
+        "note": {
+          "name": "Lernaktivität oder Notiz",
+          "description": "Lernaktivität oder Notiz"
+        },
+        "answer": {
+          "name": "Gemeldetes Ergebnis",
+          "description": "Gemeldetes Ergebnis"
+        },
+        "evidence_type": {
+          "name": "Nachweisart",
+          "description": "Nachweisart"
+        },
+        "activity_id": {
+          "name": "Aktivitäts-ID (Präfix manual_ für eindeutige Eingabe)",
+          "description": "Aktivitäts-ID (Präfix manual_ für eindeutige Eingabe)"
+        },
+        "correct": {
+          "name": "Richtige Antworten",
+          "description": "Richtige Antworten"
+        },
+        "questions": {
+          "name": "Anzahl überprüfter Fragen",
+          "description": "Anzahl überprüfter Fragen"
+        }
+      }
+    },
+    "update_study": {
+      "name": "Eigene Lernarbeit korrigieren",
+      "description": "Eigene Lernarbeit korrigieren",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "subject": {
+          "name": "Schulfach",
+          "description": "Schulfach"
+        },
+        "date": {
+          "name": "Lerndatum",
+          "description": "Lerndatum"
+        },
+        "minutes": {
+          "name": "Angegebene Lernminuten",
+          "description": "Angegebene Lernminuten"
+        },
+        "method": {
+          "name": "Lernmethode",
+          "description": "Lernmethode"
+        },
+        "exam_id": {
+          "name": "Journal-Prüfungs-ID",
+          "description": "Journal-Prüfungs-ID"
+        },
+        "topic": {
+          "name": "Exaktes Lernziel",
+          "description": "Exaktes Lernziel"
+        },
+        "note": {
+          "name": "Lernaktivität oder Notiz",
+          "description": "Lernaktivität oder Notiz"
+        },
+        "answer": {
+          "name": "Gemeldetes Ergebnis",
+          "description": "Gemeldetes Ergebnis"
+        },
+        "evidence_type": {
+          "name": "Nachweisart",
+          "description": "Nachweisart"
+        },
+        "activity_id": {
+          "name": "Aktivitäts-ID (Präfix manual_ für eindeutige Eingabe)",
+          "description": "Aktivitäts-ID (Präfix manual_ für eindeutige Eingabe)"
+        },
+        "correct": {
+          "name": "Richtige Antworten",
+          "description": "Richtige Antworten"
+        },
+        "questions": {
+          "name": "Anzahl überprüfter Fragen",
+          "description": "Anzahl überprüfter Fragen"
+        }
+      }
+    },
+    "delete_study": {
+      "name": "Eigene Lernarbeit löschen",
+      "description": "Eigene Lernarbeit löschen",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "activity_id": {
+          "name": "Aktivitäts-ID (Präfix manual_ für eindeutige Eingabe)",
+          "description": "Aktivitäts-ID (Präfix manual_ für eindeutige Eingabe)"
+        }
+      }
+    },
+    "get_journal": {
+      "name": "Lernjournal abrufen",
+      "description": "Lernjournal abrufen",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "exam_id": {
+          "name": "Journal-Prüfungs-ID",
+          "description": "Journal-Prüfungs-ID"
+        },
+        "offset": {
+          "name": "Seitenoffset",
+          "description": "Seitenoffset"
+        },
+        "limit": {
+          "name": "Seitengröße (1–100)",
+          "description": "Seitengröße (1–100)"
+        }
+      }
+    },
+    "set_journal_topics": {
+      "name": "Prüfungsthemen festlegen",
+      "description": "Prüfungsthemen festlegen",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "exam_id": {
+          "name": "Journal-Prüfungs-ID",
+          "description": "Journal-Prüfungs-ID"
+        },
+        "topics": {
+          "name": "Themen, durch Semikolon getrennt",
+          "description": "Themen, durch Semikolon getrennt"
+        }
+      }
+    },
+    "set_goal_exemption": {
+      "name": "Begründeten Lernzielentfall festlegen",
+      "description": "Begründeten Lernzielentfall festlegen",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "exam_id": {
+          "name": "Journal-Prüfungs-ID",
+          "description": "Journal-Prüfungs-ID"
+        },
+        "topic": {
+          "name": "Exaktes Lernziel",
+          "description": "Exaktes Lernziel"
+        },
+        "reason": {
+          "name": "Begründung; leer zum Aufheben",
+          "description": "Begründung; leer zum Aufheben"
+        }
+      }
+    },
+    "set_journal_retention": {
+      "name": "Aufbewahrung des Lernjournals festlegen",
+      "description": "Aufbewahrung des Lernjournals festlegen",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "days": {
+          "name": "Aufbewahrung in Tagen (30–1095)",
+          "description": "Aufbewahrung in Tagen (30–1095)"
+        }
+      }
+    },
+    "link_journal_grade": {
+      "name": "Prüfungsnote verknüpfen",
+      "description": "Prüfungsnote verknüpfen",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "exam_id": {
+          "name": "Journal-Prüfungs-ID",
+          "description": "Journal-Prüfungs-ID"
+        },
+        "grade_id": {
+          "name": "Noten-ID; leer zum Aufheben der Verknüpfung",
+          "description": "Noten-ID; leer zum Aufheben der Verknüpfung"
+        }
+      }
+    },
+    "log_own_study": {
+      "name": "Eigene Lernarbeit als Lernender erfassen",
+      "description": "Nur für den eindeutig zugeordneten Companion-App-Benutzer.",
+      "fields": {
+        "child": {
+          "name": "Kind (Name oder ID)",
+          "description": "Kind (Name oder ID)"
+        },
+        "subject": {
+          "name": "Schulfach",
+          "description": "Schulfach"
+        },
+        "date": {
+          "name": "Lerndatum",
+          "description": "Lerndatum"
+        },
+        "minutes": {
+          "name": "Angegebene Lernminuten",
+          "description": "Angegebene Lernminuten"
+        },
+        "method": {
+          "name": "Lernmethode",
+          "description": "Lernmethode"
+        },
+        "exam_id": {
+          "name": "Journal-Prüfungs-ID",
+          "description": "Journal-Prüfungs-ID"
+        },
+        "topic": {
+          "name": "Exaktes Lernziel",
+          "description": "Exaktes Lernziel"
+        },
+        "note": {
+          "name": "Lernaktivität oder Notiz",
+          "description": "Lernaktivität oder Notiz"
+        },
+        "answer": {
+          "name": "Gemeldetes Ergebnis",
+          "description": "Gemeldetes Ergebnis"
+        },
+        "evidence_type": {
+          "name": "Nachweisart",
+          "description": "Nachweisart"
+        },
+        "activity_id": {
+          "name": "Aktivitäts-ID (Präfix manual_ für eindeutige Eingabe)",
+          "description": "Aktivitäts-ID (Präfix manual_ für eindeutige Eingabe)"
+        },
+        "correct": {
+          "name": "Richtige Antworten",
+          "description": "Richtige Antworten"
+        },
+        "questions": {
+          "name": "Anzahl überprüfter Fragen",
+          "description": "Anzahl überprüfter Fragen"
         }
       }
     }

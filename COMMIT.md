@@ -1,12 +1,12 @@
 # Commit Title
 
-Account for cumulative exam preparation and expose study progress in v0.1.6
+Introduce persistent learning journals and evidence-based preparation progress for v0.1.7
 
 # Commit Notes
 
-- Evaluate cumulative completed sessions, estimated minutes, study days and phase coverage per exam.
-- Allow a short learning check near an exam when preparation evidence is limited, while respecting confidence feedback, workload, rest and age-specific limits.
-- Preserve completed preparation evidence across personal To-do list changes and separate exams and content scopes.
-- Expose per-exam preparation totals, phases, estimated next sessions and specific planning reasons.
-- Refresh confirmed progress during polling without assigning additional work.
-- Add German and English preparation diagnostics and upgrade documentation.
+- Preserve observed completed study activities across list deletion, list changes and ledger pruning, with separate estimated and reported minutes.
+- Bind feedback to the exact exam, topic and completion revision; distinguish confidence, reported self-checks and reported external checks.
+- Track individual preparation milestones, explicit exam topics, daily progress history and independent study; stop assigning completed preparation plans without increasing workload.
+- Add secure journal actions, learner-owned study entry, topic and goal management, retention and grade links.
+- Expose optional progress, topic evidence and period-based learning sensors; archive exam progress and compare suitable study methods using comparable graded exams.
+- Document journal usage, privacy and adaptive planning in German and English configuration metadata.

@@ -24,9 +24,10 @@ def latest_for(profile, state, exam_key, scope, today):
     # A reopened or removed task is not evidence that the lesson was mastered.
     rows = [r for r in state.get("feedback", {}).get("history", [])
             if r["kind"] == "session" and r.get("exam") == exam_key
-            and r.get("scope") == scope
+            and r.get("scope") == scope and not r.get("goal")
             and (today-timedelta(days=7)).isoformat() <= r["day"] <= today.isoformat()
-            and state["records"].get(r.get("task"), {}).get("completed_on") == r.get("completed_on")]
+            and state["records"].get(r.get("task"), {}).get("completed_on") == r.get("completed_on")
+            and state["records"].get(r.get("task"), {}).get("completion_revision") == r.get("completion_revision")]
     return max(rows, key=lambda r: r["at"], default=None)
 
 

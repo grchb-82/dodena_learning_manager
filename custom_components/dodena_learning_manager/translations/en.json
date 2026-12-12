@@ -410,7 +410,8 @@
           "planning_deferred": "Further planning deferred",
           "limited_preparation": "Limited preparation so far",
           "scheduled_review": "Review due",
-          "awaiting_replan": "Awaiting next planning run"
+          "awaiting_replan": "Awaiting next planning run",
+          "preparation_complete": "Preparation goals complete"
         }
       },
       "homework_effort": {
@@ -493,6 +494,48 @@
           "multiple": "Mixed knowledge status",
           "no_exams": "No exams"
         }
+      },
+      "preparation_progress": {
+        "name": "Preparation progress"
+      },
+      "preparation_target": {
+        "name": "Preparation orientation target"
+      },
+      "preparation_gap": {
+        "name": "Preparation gap"
+      },
+      "topics_worked": {
+        "name": "Topics worked on"
+      },
+      "topics_checked": {
+        "name": "Topics with reported successful checks"
+      },
+      "topics_verified": {
+        "name": "Topics with reported external checks"
+      },
+      "journal_today": {
+        "name": "Journal study time today"
+      },
+      "journal_week": {
+        "name": "Journal study time this week"
+      },
+      "journal_month": {
+        "name": "Journal study time this month"
+      },
+      "journal_school_year": {
+        "name": "Journal study time this school year"
+      },
+      "journal_sessions": {
+        "name": "Journal completed activities"
+      },
+      "journal_archived": {
+        "name": "Journal archived exams"
+      },
+      "journal_open_goals": {
+        "name": "Open preparation goals"
+      },
+      "journal_closed_goals": {
+        "name": "Closed preparation goals"
       }
     },
     "button": {
@@ -675,6 +718,288 @@
         "child": {
           "name": "Child (name or ID)",
           "description": "Omit the field for all children."
+        }
+      }
+    },
+    "log_study": {
+      "name": "Record independent study",
+      "description": "Record independent study",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "subject": {
+          "name": "Subject",
+          "description": "Subject"
+        },
+        "date": {
+          "name": "Learning date",
+          "description": "Learning date"
+        },
+        "minutes": {
+          "name": "Reported minutes",
+          "description": "Reported minutes"
+        },
+        "method": {
+          "name": "Learning method",
+          "description": "Learning method"
+        },
+        "exam_id": {
+          "name": "Journal exam ID",
+          "description": "Journal exam ID"
+        },
+        "topic": {
+          "name": "Exact topic",
+          "description": "Exact topic"
+        },
+        "note": {
+          "name": "Learning activity or note",
+          "description": "Learning activity or note"
+        },
+        "answer": {
+          "name": "Reported result",
+          "description": "Reported result"
+        },
+        "evidence_type": {
+          "name": "Evidence type",
+          "description": "Evidence type"
+        },
+        "activity_id": {
+          "name": "Activity ID (manual_ prefix for idempotent entry)",
+          "description": "Activity ID (manual_ prefix for idempotent entry)"
+        },
+        "correct": {
+          "name": "Correct answers",
+          "description": "Correct answers"
+        },
+        "questions": {
+          "name": "Number of checked questions",
+          "description": "Number of checked questions"
+        }
+      }
+    },
+    "update_study": {
+      "name": "Correct independent study",
+      "description": "Correct independent study",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "subject": {
+          "name": "Subject",
+          "description": "Subject"
+        },
+        "date": {
+          "name": "Learning date",
+          "description": "Learning date"
+        },
+        "minutes": {
+          "name": "Reported minutes",
+          "description": "Reported minutes"
+        },
+        "method": {
+          "name": "Learning method",
+          "description": "Learning method"
+        },
+        "exam_id": {
+          "name": "Journal exam ID",
+          "description": "Journal exam ID"
+        },
+        "topic": {
+          "name": "Exact topic",
+          "description": "Exact topic"
+        },
+        "note": {
+          "name": "Learning activity or note",
+          "description": "Learning activity or note"
+        },
+        "answer": {
+          "name": "Reported result",
+          "description": "Reported result"
+        },
+        "evidence_type": {
+          "name": "Evidence type",
+          "description": "Evidence type"
+        },
+        "activity_id": {
+          "name": "Activity ID (manual_ prefix for idempotent entry)",
+          "description": "Activity ID (manual_ prefix for idempotent entry)"
+        },
+        "correct": {
+          "name": "Correct answers",
+          "description": "Correct answers"
+        },
+        "questions": {
+          "name": "Number of checked questions",
+          "description": "Number of checked questions"
+        }
+      }
+    },
+    "delete_study": {
+      "name": "Delete independent study",
+      "description": "Delete independent study",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "activity_id": {
+          "name": "Activity ID (manual_ prefix for idempotent entry)",
+          "description": "Activity ID (manual_ prefix for idempotent entry)"
+        }
+      }
+    },
+    "get_journal": {
+      "name": "Read learning journal",
+      "description": "Read learning journal",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "exam_id": {
+          "name": "Journal exam ID",
+          "description": "Journal exam ID"
+        },
+        "offset": {
+          "name": "Page offset",
+          "description": "Page offset"
+        },
+        "limit": {
+          "name": "Page size (1–100)",
+          "description": "Page size (1–100)"
+        }
+      }
+    },
+    "set_journal_topics": {
+      "name": "Set exam topics",
+      "description": "Set exam topics",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "exam_id": {
+          "name": "Journal exam ID",
+          "description": "Journal exam ID"
+        },
+        "topics": {
+          "name": "Topics, separated by semicolons",
+          "description": "Topics, separated by semicolons"
+        }
+      }
+    },
+    "set_goal_exemption": {
+      "name": "Set justified goal exemption",
+      "description": "Set justified goal exemption",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "exam_id": {
+          "name": "Journal exam ID",
+          "description": "Journal exam ID"
+        },
+        "topic": {
+          "name": "Exact topic",
+          "description": "Exact topic"
+        },
+        "reason": {
+          "name": "Reason; empty to revoke exemption",
+          "description": "Reason; empty to revoke exemption"
+        }
+      }
+    },
+    "set_journal_retention": {
+      "name": "Set journal retention",
+      "description": "Set journal retention",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "days": {
+          "name": "Retention in days (30–1095)",
+          "description": "Retention in days (30–1095)"
+        }
+      }
+    },
+    "link_journal_grade": {
+      "name": "Link an exam grade",
+      "description": "Link an exam grade",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "exam_id": {
+          "name": "Journal exam ID",
+          "description": "Journal exam ID"
+        },
+        "grade_id": {
+          "name": "Grade ID; empty to remove explicit link",
+          "description": "Grade ID; empty to remove explicit link"
+        }
+      }
+    },
+    "log_own_study": {
+      "name": "Record own study as learner",
+      "description": "Only for the uniquely bound Companion App user.",
+      "fields": {
+        "child": {
+          "name": "Child (name or ID)",
+          "description": "Child (name or ID)"
+        },
+        "subject": {
+          "name": "Subject",
+          "description": "Subject"
+        },
+        "date": {
+          "name": "Learning date",
+          "description": "Learning date"
+        },
+        "minutes": {
+          "name": "Reported minutes",
+          "description": "Reported minutes"
+        },
+        "method": {
+          "name": "Learning method",
+          "description": "Learning method"
+        },
+        "exam_id": {
+          "name": "Journal exam ID",
+          "description": "Journal exam ID"
+        },
+        "topic": {
+          "name": "Exact topic",
+          "description": "Exact topic"
+        },
+        "note": {
+          "name": "Learning activity or note",
+          "description": "Learning activity or note"
+        },
+        "answer": {
+          "name": "Reported result",
+          "description": "Reported result"
+        },
+        "evidence_type": {
+          "name": "Evidence type",
+          "description": "Evidence type"
+        },
+        "activity_id": {
+          "name": "Activity ID (manual_ prefix for idempotent entry)",
+          "description": "Activity ID (manual_ prefix for idempotent entry)"
+        },
+        "correct": {
+          "name": "Correct answers",
+          "description": "Correct answers"
+        },
+        "questions": {
+          "name": "Number of checked questions",
+          "description": "Number of checked questions"
         }
       }
     }

@@ -6,7 +6,7 @@ Local, rule-based learning planning for Home Assistant. The integration uses exi
 
 Target platform: Home Assistant Core 2025.12 or newer. Install the WebUntis and/or Schulmanager Online integrations and configure a writable personal To-do list for each child. Local To-do is a suitable choice.
 
-**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.6`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
+**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.7`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
 
 **Manual installation:** Copy `custom_components/dodena_learning_manager` to the Home Assistant configuration directory under `custom_components/`, then restart.
 
@@ -236,9 +236,9 @@ Each child's device now has timestamps for morning, afternoon, manual and feedba
 The status distinguishes successful plans, including legitimately empty plans, unconfirmed task changes, failed input/plan stages and interrupted runs. Plan-derived values are for today's latest recorded plan. Open study task counts and minutes and completed study minutes are refreshed by normal five-minute polling without creating assignments. The values carry snapshot timestamps and a stale flag when progress cannot be confirmed. Charged homework minutes remain estimates from the latest plan; they are not measured time. The two personal feedback sensors are disabled by default; enable them deliberately if other HA users may see the data. Operational activity is added to the HA logbook when its service and the corresponding entity are available. Activity messages contain status codes but no grade values, assignment text or feedback payloads. Parent-notification diagnostics refer to the latest recipient attempt, not a delivery confirmation for all phones.
 
 
-## Exam preparation overview (v0.1.6)
+## Exam preparation overview (v0.1.7)
 
-Apply the v0.1.6 changed-file archive on top of v0.1.5 and restart Home Assistant. Existing managed task history is reused; the next eligible planning run re-evaluates today's work once under the new preparation policy. A manual `dodena_learning_manager.plan_now` can also be used. No reset of the local store is necessary.
+Apply the v0.1.7 changed-file archive on top of v0.1.5 and restart Home Assistant. Existing managed task history is reused; the next eligible planning run re-evaluates today's work once under the new preparation policy. A manual `dodena_learning_manager.plan_now` can also be used. No reset of the local store is necessary.
 
 Each child's device adds six sensors:
 
@@ -254,3 +254,55 @@ Each child's device adds six sensors:
 Totals are for upcoming exams in the 21-day planning window, not a lifetime total. Per-exam records are separated by calendar identity and supplied content scope. Older completed sessions without a scope can contribute only to the same exam identity. Confirmed completed evidence survives personal-list changes; open-task writes remain restricted to their configured targets. Previous source data, untracked study, and exact mastery cannot be reconstructed. Completion minutes are the planned estimates, not measured durations. Preparation sensors update after a plan and on normal progress polling; they are unknown until a current-day plan has produced a snapshot. Later-date estimates use current evidence and explicit rest days; future homework, school load, automatic rest decisions and new feedback can change the outcome. The detailed planning reason includes per-exam explanations, including review spacing, completed daily work, confidence feedback, workload, rest, task limits and deferred work. No extra tasks are created by diagnostic polling.
 
 Preparation and knowledge assessments are opt-in sensor entities. Other diagnostic sensors can expose subjects, dates, preparation counts and planning reason codes to HA users and Recorder. Enable or disable these according to your household's privacy needs. Grade-based prioritization continues to be optional; grades and educational levels do not create a mandatory time quota.
+
+
+## Learning journal and preparation progress (v0.1.7)
+
+The journal records **observed** managed task completions independently of the personal To-do list. Reopening an item invalidates its previous evidence; deleting an uncompleted task does not count as study. Existing completed records are imported when available. It cannot reconstruct old deleted or unobserved completions, unknown subjects/methods, or missing historical exam metadata. Managed durations are estimates; manually logged durations are reported actual minutes, not measured by a timer. The journal uses the same private local integration store. Daily progress snapshots are recorded on actual planning/observation days, not fabricated for missed days. An exam is archived by date; this does not prove attendance. A changed exam identity or content scope does not inherit mastery automatically.
+
+Under **Developer tools → Actions**, administrators can read the journal and manage its data:
+
+```yaml
+action: dodena_learning_manager.get_journal
+data:
+  child: Lukas
+  limit: 50
+```
+
+The response contains exam IDs, activity IDs, totals and grade links. Add `exam_id` to retrieve one exam and its daily progress history. Use `offset` and `limit` (1–100) for pages. Full data is not exposed as entity attributes. `method_comparisons` reports descriptive grade averages for comparable archived examinations; methods may overlap and these data do not establish causality.
+
+```yaml
+action: dodena_learning_manager.set_journal_topics
+data:
+  child: Lukas
+  exam_id: YOUR_JOURNAL_EXAM_ID
+  topics: "Vokabeln Kapitel 3; Grammatik Kapitel 3"
+```
+
+Replace these example topics with the teacher's actual syllabus. The integration also recognizes a single explicit `Themen:`, `Prüfungsstoff:` or `Topics:` line in the calendar description; separate topics with semicolons. It does not infer a curriculum from subject names. Use `set_goal_exemption` with `exam_id`, `topic` and a documented `reason` to exclude an unnecessary topic, or an empty reason to revoke the exemption. An exemption is not recorded as performed work.
+
+```yaml
+action: dodena_learning_manager.log_study
+data:
+  child: Lukas
+  subject: Französisch
+  date: "2026-12-12"
+  minutes: 12
+  method: retrieval
+  exam_id: YOUR_JOURNAL_EXAM_ID
+  topic: Vokabeln Kapitel 3
+  evidence_type: self_check
+  correct: 5
+  questions: 5
+```
+
+Omit `exam_id` for independent subject study without a specific exam; it still contributes to today's workload. Omit scores and use `answer: secure`, `practice`, `help` or `unknown` as appropriate. `confidence` is a subjective estimate, `self_check` a learner-reported check and `external_check` an administrator-reported external check. Optional `activity_id` beginning with `manual_` is an idempotency key. `update_study` replaces the manual entry using the same fields and its ID; `delete_study` removes a manual entry, not a school or managed task. The `log_own_study` action permits authenticated learners to record their own study only if the selected child's verified Companion App registration belongs to that unique Home Assistant user; it cannot report external checks or read other children's journals. A dashboard form can call that action with the authenticated user's context; this release does not install a custom frontend.
+
+Use `set_journal_retention` (`child`, `days`, 30–1095; default 730 days) for the journal's rolling retention. Other HA stores and existing ownership records have independent lifecycles; lowering retention is not a global deletion of school or Recorder data. Use `link_journal_grade` with `child`, `exam_id`, `grade_id` to link a matching grade explicitly; an empty grade ID removes the explicit link. Grade entry is still managed in the grade book. Archived results do not retroactively change recorded study. An optional method preference when grade-based planning is enabled requires at least three comparable graded exams for each of two suitable methods and a difference of at least half a grade point. This is a conservative observational tie-breaker, not evidence of cause, and does not increase duration.
+
+### Progress indicators
+
+- Actual preparation percentage describes the currently required process/goal milestones, not knowledge mastery. For explicit topics, three milestones per topic represent work, substantive practice/reported check and confirmation. A successful delayed self-check or reported external check can close a goal; justified exemptions close goals without inventing work. New gaps can reopen them. For unknown topics, four generic process milestones replace topic-specific percentages; a single completed task or confidence reply is not confirmation of the entire syllabus.
+- The orientation target starts from the first observed preparation day (at most 21 days before the exam), reaches 100% on the day before the exam and never creates a compulsory backlog. The actual percentage never increases solely because time passes. It may remain below 100% at the exam.
+- Enable the journal sensors in the child's device entity registry. They are disabled by default to avoid exposing personal data. Progress sensors show the nearest upcoming exam and bounded per-exam values in attributes; topic percentages are unavailable when topics are unknown. Weekly/monthly/school-year totals are recorded minutes, not performance rankings.
+- Feedback uses at most three actionable buttons for Android compatibility. For suitable retrieval/application/review tasks a short self-check is included in the allocated time, and the notification asks for the reported result; it is not an extra exercise or an automatically graded test. No reply is necessary. Immediate replanning never fills the freed space with new assignments. Existing age, timetable, homework, overload and rest-day constraints still apply.
