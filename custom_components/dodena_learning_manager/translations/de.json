@@ -392,14 +392,25 @@
           "rest_day": "Ruhetag",
           "homework_budget_exhausted": "Hausaufgabenbudget ausgeschöpft",
           "insufficient_budget": "Zu wenig verfügbare Zeit",
-          "no_eligible_sessions": "Keine Lerneinheit erforderlich",
+          "no_eligible_sessions": "Unterschiedliche Planungsgründe",
           "task_cleanup_unconfirmed": "Aufgabenbereinigung nicht bestätigt",
           "task_write_unconfirmed": "Aufgabenerstellung nicht bestätigt",
           "source_or_planning_failed": "Quellen- oder Planungsfehler",
           "exam_source_failed": "Prüfungsquelle fehlerhaft",
           "timetable_source_failed": "Stundenplanquelle fehlerhaft",
           "personal_todo_source_failed": "Persönliche To-do-Liste fehlerhaft",
-          "homework_source_failed": "Hausaufgabenquelle fehlerhaft"
+          "homework_source_failed": "Hausaufgabenquelle fehlerhaft",
+          "review_interval": "Wiederholungsabstand noch nicht erreicht",
+          "mastery_feedback": "Lernstoff laut Rückmeldung sicher",
+          "daily_need_met": "Heutige Lerneinheit bereits erledigt",
+          "feedback_relief": "Entlastung nach Feedback",
+          "session_dismissed": "Lernaufgabe entfernt",
+          "daily_task_limit": "Tagesgrenze für Lerneinheiten erreicht",
+          "workload_reduced": "Lernumfang nach Belastungsfeedback reduziert",
+          "planning_deferred": "Weitere Planung zurückgestellt",
+          "limited_preparation": "Bisher geringe Prüfungsvorbereitung",
+          "scheduled_review": "Wiederholung vorgesehen",
+          "awaiting_replan": "Nächste Planung abwarten"
         }
       },
       "homework_effort": {
@@ -438,6 +449,50 @@
       },
       "last_family_notification": {
         "name": "Letzte Elternbenachrichtigung"
+      },
+      "exam_preparation_minutes": {
+        "name": "Prüfungsvorbereitung gesamt"
+      },
+      "exam_preparation_sessions": {
+        "name": "Absolvierte Prüfungseinheiten"
+      },
+      "current_learning_phase": {
+        "name": "Aktuelle Lernphase",
+        "state": {
+          "orientation": "Orientierung",
+          "development": "Erarbeitung",
+          "practice": "Übung",
+          "consolidation": "Festigung",
+          "final_review": "Abschlusswiederholung",
+          "multiple": "Mehrere Lernphasen",
+          "no_exams": "Keine Prüfungen"
+        }
+      },
+      "next_study_session": {
+        "name": "Nächste voraussichtliche Lerneinheit"
+      },
+      "preparation_status": {
+        "name": "Vorbereitungsstand",
+        "state": {
+          "limited_preparation": "Bisher wenig Vorbereitung erfasst",
+          "preparation_recorded": "Vorbereitung erfasst",
+          "secure_feedback": "Lernstoff laut Rückmeldung sicher",
+          "practice_needed": "Übungsbedarf zurückgemeldet",
+          "help_needed": "Hilfebedarf zurückgemeldet",
+          "multiple": "Unterschiedlicher Vorbereitungsstand",
+          "no_exams": "Keine Prüfungen"
+        }
+      },
+      "knowledge_status": {
+        "name": "Kenntnisstand",
+        "state": {
+          "unknown": "Unbekannt",
+          "secure": "Kann ich sicher",
+          "practice": "Muss ich noch üben",
+          "help": "Ich brauche Hilfe",
+          "multiple": "Unterschiedlicher Kenntnisstand",
+          "no_exams": "Keine Prüfungen"
+        }
       }
     },
     "button": {

@@ -9,8 +9,9 @@ from .models import exam_events, source_stage, text, digest
 from .providers.ha import HomeAssistantProvider
 from .providers.homework import HomeworkPolicy, assess_homework, accounted_effort
 from .planning.budget import school_day
-from .planning.pedagogy import day_plan, session_need, allocate_needs, level_for, LEVEL_HINTS, needs_homework_source, home_fraction
+from .planning.pedagogy import day_plan, allocate_needs, level_for, LEVEL_HINTS, needs_homework_source, home_fraction
 from .feedback.history import latest_for, workload_factor
+from .planning.preparation import context_for, decide, report, no_session_reason
 from .feedback.manager import FeedbackManager, EVENT
 from .planning.daily import GAP_HINT, active_exams, task_fields, task_key
 from .task_sync import TaskSync
@@ -113,7 +114,7 @@ class LearningManager:
         state = self.store.child(profile)
         # On config changes, replan once without resetting ownership or completion history.
         planning_profile = {k:v for k,v in profile.items() if k not in ("notify_exam_reminders","notify_after_school","notify_evening_summary")}
-        fingerprint = digest("pedagogy-v1", json.dumps(planning_profile,sort_keys=True))
+        fingerprint = digest("pedagogy-v2", json.dumps(planning_profile,sort_keys=True))
         if state.get("config") != fingerprint:
             state.pop("morning",None)
             state.pop("afternoon",None)
@@ -173,7 +174,7 @@ class LearningManager:
         if sync.state.get("spent_day") != iso:
             sync.state.update(spent_day=iso, spent_sessions={})
         spent_sessions = sync.state.setdefault("spent_sessions", {})
-        spent_sessions.update({key: r["minutes"] for key, r in sync.scoped_records().items()
+        spent_sessions.update({key: r["minutes"] for key, r in sync.records.items()
                                if r.get("completed_on") == iso})
         spent = sum(spent_sessions.values())
         await self.store.save()
@@ -237,31 +238,44 @@ class LearningManager:
         slots = max(0,day.task_cap-len(retained)-max(completed_today,len(spent_sessions)))
         blocked_exams = {r["exam"] for r in retained.values()}
         candidates, needs, selected, feedbacks = [], {}, {}, {}
+        assessments, reasons = {}, {}
         relief = sync.state.get("relief_day") == iso
         if any(r.get("pending_update") for r in records.values() if not r.get("completed_on") and not r.get("dismissed")):
             allow_new = False
         for exam,p in active:
+            context = context_for(exam, level_for(profile, exam))
+            # Completed evidence belongs to the child/exam, not the current
+            # personal list. Open ownership and writes remain list-scoped.
+            all_related = [r for r in sync.records.values() if r["exam"] == exam.key]
+            feedback = latest_for(profile,sync.state,exam.key,context["scope"],today)
+            feedbacks[exam.key] = feedback
+            decision = decide(context,today,all_related,feedback,day.band,day.session_cap)
+            assessments[exam.key] = (context, decision)
+            reasons[exam.key] = decision.reason
             if exam.key in blocked_exams:
+                reasons[exam.key] = "task_cleanup_unconfirmed"
                 continue
-            all_related = [r for r in records.values() if r["exam"]==exam.key]
             relevant = [(k,r) for k,r in records.items() if r["exam"]==exam.key and r["phase"]==p]
             if any(r.get("dismissed") and r["due"]==iso for _,r in relevant):
+                reasons[exam.key] = "session_dismissed"
                 continue
             pending = [(k,r) for k,r in relevant if not r.get("completed_on") and not r.get("dismissed")]
             if pending:
                 selected[exam.key] = min(pending,key=lambda pair:(pair[1]["due"],pair[0]))
-            scope = digest(exam.study_subject,exam.details)
-            feedback = latest_for(profile,sync.state,exam.key,scope,today)
-            feedbacks[exam.key] = feedback
-            minutes = session_need(exam,p,today,all_related,feedback,day)
+            minutes = decision.minutes
             if factor < 1:
                 minutes = int(minutes*factor)//5*5
+                if decision.minutes and not minutes:
+                    reasons[exam.key] = "workload_reduced"
             if day.rest:
                 minutes = 0
+                reasons[exam.key] = "rest_day"
             # Immediate feedback may change or remove pending tasks, but never
             # fill liberated time with replacement work or enlarge other tasks.
             if relief or not allow_new:
                 if exam.key not in selected:
+                    if minutes:
+                        reasons[exam.key] = "feedback_relief" if relief else "planning_deferred"
                     minutes = 0
                 else:
                     minutes = min(minutes,selected[exam.key][1]["minutes"])
@@ -316,6 +330,9 @@ class LearningManager:
                 fields["title"] = f"Lernen: {exam.study_subject[:75]} – Gemeinsam offene Fragen klären ({minutes} min)"
             elif feedback and feedback["answer"] == "secure":
                 fields["title"] = f"Lernen: {exam.study_subject[:75]} – Kurze Kontrollwiederholung ({minutes} min)"
+            if assessments[exam.key][1].reason == "limited_preparation":
+                fields["title"] = f"Lernen: {exam.study_subject[:75]} – Kurzer Lernstandscheck ({minutes} min)"
+                fields["details"] += "\nOhne Unterlagen prüfen, was bereits gelingt; nur die erkannten Lücken notieren oder kurz üben."
             fields["level"] = level
             fields["scope"] = digest(exam.study_subject,exam.details)
             await sync.upsert(key,fields,today)
@@ -335,8 +352,25 @@ class LearningManager:
             overload_days.pop(iso,None)
         sync.state["overload_days"] = {k:v for k,v in overload_days.items() if k >= recent}
         sync.state["overload"] = overload
+        # Report each exam even when no work is assigned. Time is estimated
+        # from completed managed records, never inferred from workload feedback.
+        preparations = []
+        for exam, _ in active:
+            context, decision = assessments[exam.key]
+            assigned = allocations.get(exam.key, 0)
+            reason = reasons[exam.key]
+            if exam.key in needs and not assigned:
+                remaining = available - sum(allocations.values())
+                reason = ("task_cleanup_unconfirmed" if uncertain else
+                          "homework_budget_exhausted" if ceiling-effort < 5 and effort else
+                          "insufficient_budget" if remaining < 5 else
+                          "daily_task_limit" if len(allocations) >= slots else
+                          "insufficient_budget")
+            related = [r for r in sync.records.values() if r["exam"] == exam.key]
+            preparations.append(report(context,today,related,feedbacks[exam.key],day.band,
+                                       day.session_cap,profile.get("rest_day","auto"),decision,reason,assigned))
         await self.store.save()
-        return {"budget_minutes": budget, "planning_ceiling_minutes": ceiling,
+        return {"exam_preparation": preparations, "budget_minutes": budget, "planning_ceiling_minutes": ceiling,
                 "homework_minutes": effort, "school_minutes": day.school_minutes,
                 "timetable_fallback": day.timetable_fallback, "rest_day": day.rest,
                 "overload": overload, "unconfirmed_cleanup": uncertain, "workload_factor": factor, "max_daily_sessions": day.task_cap,
@@ -351,7 +385,8 @@ class LearningManager:
                 "planning_reason": ("task_cleanup_unconfirmed" if uncertain else "allocated" if allocations else
                     "no_upcoming_exams" if not active else "rest_day" if day.rest else
                     "homework_budget_exhausted" if available < 5 and effort > 0 and ceiling-effort < 5 else
-                    "insufficient_budget" if available < 5 else "no_eligible_sessions")}
+                    "insufficient_budget" if available < 5 else
+                    no_session_reason(row["reason"] for row in preparations))}
 
     async def cleanup_old_targets(self, profile, sync):
         """Only remove confirmed open owned tasks from an unassigned old target."""

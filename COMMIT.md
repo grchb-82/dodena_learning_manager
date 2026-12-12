@@ -1,13 +1,12 @@
 # Commit Title
 
-Integrate exam reminders, family summaries and planning diagnostics for v0.1.5
+Account for cumulative exam preparation and expose study progress in v0.1.6
 
 # Commit Notes
 
-- Record scheduled, manual and feedback-driven planning outcomes and source failures with confirmed task progress.
-- Keep scheduled planning pending when task changes are unconfirmed and expose the next pending planning slot.
-- Add configurable exam reminders using each child's configured exam calendar, with phase-, feedback- and workload-aware messages.
-- Group exam reminders and evening summaries per parent recipient and offer optional after-school and positive completion summaries.
-- Add per-child notification preferences, persistent duplicate-send protection and recipient collision checks.
-- Expose child and family diagnostics, optional feedback sensors and Home Assistant activity entries.
-- Add German and English configuration translations and document migration and notification settings.
+- Evaluate cumulative completed sessions, estimated minutes, study days and phase coverage per exam.
+- Allow a short learning check near an exam when preparation evidence is limited, while respecting confidence feedback, workload, rest and age-specific limits.
+- Preserve completed preparation evidence across personal To-do list changes and separate exams and content scopes.
+- Expose per-exam preparation totals, phases, estimated next sessions and specific planning reasons.
+- Refresh confirmed progress during polling without assigning additional work.
+- Add German and English preparation diagnostics and upgrade documentation.

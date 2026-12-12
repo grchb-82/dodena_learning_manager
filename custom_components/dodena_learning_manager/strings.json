@@ -392,14 +392,25 @@
           "rest_day": "Rest day",
           "homework_budget_exhausted": "Homework budget exhausted",
           "insufficient_budget": "Insufficient time",
-          "no_eligible_sessions": "No study sessions required",
+          "no_eligible_sessions": "Different planning reasons",
           "task_cleanup_unconfirmed": "Task removal unconfirmed",
           "task_write_unconfirmed": "Task creation unconfirmed",
           "source_or_planning_failed": "Source or planning failure",
           "exam_source_failed": "Exam source failed",
           "timetable_source_failed": "Timetable source failed",
           "personal_todo_source_failed": "Personal To-do source failed",
-          "homework_source_failed": "Homework source failed"
+          "homework_source_failed": "Homework source failed",
+          "review_interval": "Review interval not reached",
+          "mastery_feedback": "Confident learner feedback",
+          "daily_need_met": "Study session already completed today",
+          "feedback_relief": "Relief after learner feedback",
+          "session_dismissed": "Study task dismissed",
+          "daily_task_limit": "Daily session limit reached",
+          "workload_reduced": "Study reduced after workload feedback",
+          "planning_deferred": "Further planning deferred",
+          "limited_preparation": "Limited preparation so far",
+          "scheduled_review": "Review due",
+          "awaiting_replan": "Awaiting next planning run"
         }
       },
       "homework_effort": {
@@ -438,6 +449,50 @@
       },
       "last_family_notification": {
         "name": "Last family notification"
+      },
+      "exam_preparation_minutes": {
+        "name": "Total exam preparation"
+      },
+      "exam_preparation_sessions": {
+        "name": "Completed exam study sessions"
+      },
+      "current_learning_phase": {
+        "name": "Current study phase",
+        "state": {
+          "orientation": "Orientation",
+          "development": "Development",
+          "practice": "Practice",
+          "consolidation": "Consolidation",
+          "final_review": "Final review",
+          "multiple": "Multiple phases",
+          "no_exams": "No exams"
+        }
+      },
+      "next_study_session": {
+        "name": "Next estimated study session"
+      },
+      "preparation_status": {
+        "name": "Preparation status",
+        "state": {
+          "limited_preparation": "Limited preparation recorded",
+          "preparation_recorded": "Preparation recorded",
+          "secure_feedback": "Confident learner feedback",
+          "practice_needed": "Practice requested",
+          "help_needed": "Help requested",
+          "multiple": "Mixed preparation status",
+          "no_exams": "No exams"
+        }
+      },
+      "knowledge_status": {
+        "name": "Knowledge status",
+        "state": {
+          "unknown": "Unknown",
+          "secure": "Confident",
+          "practice": "Needs practice",
+          "help": "Needs help",
+          "multiple": "Mixed knowledge status",
+          "no_exams": "No exams"
+        }
       }
     },
     "button": {

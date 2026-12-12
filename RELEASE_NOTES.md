@@ -1,36 +1,27 @@
-# v0.1.5 – Exam Reminders, Family Summaries and Planning Transparency
+# v0.1.6 – Cumulative Exam Preparation and Learning Progress
 
 ## Fixes
 
-- Do not mark a scheduled planning slot complete when task creation or cleanup remains unconfirmed.
-- Distinguish successful empty plans from planning errors and incomplete remote writes.
-- Prevent repeated standard notifications after restarts or ambiguous delivery results, and exclude conflicting child and parent recipients.
-- Preserve notification settings when editing child and parent profiles.
+- Avoid relying solely on the most recent session and its review interval when recorded exam preparation is limited.
+- Distinguish workload feedback from subject knowledge feedback. A completed task alone is not proof of mastery.
+- Preserve observed completed study history and daily effort when a child's personal To-do list changes.
+- Provide specific reasons for empty plans, including review spacing, confidence feedback, completed daily work, workload and rest days.
 
-## Exam Reminders
+## Adaptive Preparation
 
-- Enable integrated exam reminders at configurable intervals of 1–21 days before exams. The default schedule is 21, 14, 7, 3 and 1 day before an exam at 18:00 local time.
-- Read each child's configured exam calendar directly and use Schulmanager subject information when available.
-- Group each child's reminders into one message and each parent's reminders into one family-wide message.
-- Adapt reminder wording to the learning phase, available feedback and workload without assigning extra study tasks.
+- Evaluate completed study minutes, sessions, distinct study days and covered phases for each upcoming exam.
+- Four or five days before a major or unclassified exam, limited preparation can trigger a short learning check one day after the previous session. Recognized short tests can keep their normal spacing after substantive practice.
+- Respect valid confidence feedback, the existing age and workload allowances, rest days and the daily session cap. No fixed total-minute target or retroactive phase backlog is created.
+- Keep preparation evidence tied to the exact exam and content scope. Existing grade-based prioritization and educational-level guidance remain applicable without imposing additional time quotas.
 
-## Notifications and Summaries
+## Preparation Diagnostics
 
-- Optional after-school study-plan messages list confirmed managed tasks after afternoon planning.
-- Configure child and parent evening summaries, their send time and optional positive completion summaries.
-- Configure each child's participation in exam reminders, after-school messages and evening summaries independently.
-- Show explicit missing-source notices in late partial family summaries and persist daily notification attempts.
-
-## Planning Diagnostics
-
-- Expose morning, afternoon, manual and feedback-triggered planning timestamps, next scheduled slot, status and planning reason.
-- Provide charged homework minutes, confirmed planned and completed study time, open task counts and upcoming exams.
-- Refresh confirmed study progress during normal polling without allocating more work.
-- Expose the latest child and parent notification attempt; optionally enable learning and workload feedback sensors.
-- Add operational Home Assistant activity entries when the logbook service is available.
+- Add total exam preparation minutes, completed session counts, current learning phase, estimated next study date, preparation status and knowledge status sensors.
+- Include per-exam progress and detailed reasons in diagnostic attributes and manual planning responses.
+- Update observed preparation progress during regular polling without assigning further tasks.
 
 ## Upgrade Notes
 
-Apply the changed-file archive on top of v0.1.4.2 and restart Home Assistant. Open **Notifications and summaries** in the integration options. Integrated exam reminders and after-school messages are opt-in. Disable the previous external exam-reminder automation before enabling the built-in reminders. Child-specific notification preferences can be edited in each child's configuration.
+Apply the changed-file archive on top of v0.1.5 and restart Home Assistant. The next eligible planning run evaluates the existing task ledger under the new policy. Use `dodena_learning_manager.plan_now` to re-evaluate immediately.
 
-The default evening summary remains scheduled at 19:00. Reminder and evening times can be configured from 16:00 through 20:30; the existing interactive workload feedback window is separate. A failed or ambiguous standard notification attempt is not automatically repeated that day. A successful Home Assistant action does not guarantee delivery to the phone. Historical date-only planning markers cannot reconstruct earlier exact timestamps. Personal feedback sensors are disabled by default; enable them only when their visibility is appropriate.
+The preparation totals represent planned estimates of observed completed tasks for currently upcoming exams, not measured learning time or a mastery percentage. Unrecorded study is not inferred. Dates of later sessions are estimates subject to future workload and feedback. Preparation and knowledge assessment sensors are disabled by default; enable them deliberately if their visibility is appropriate.

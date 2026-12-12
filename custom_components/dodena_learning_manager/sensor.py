@@ -1,5 +1,5 @@
 """Per-child budget and optional grade dashboard summaries."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.util import dt as dt_util
@@ -87,15 +87,26 @@ ENUM_OPTIONS = {
     "planning_reason": ["allocated","no_upcoming_exams","rest_day","homework_budget_exhausted",
                         "insufficient_budget","no_eligible_sessions","task_cleanup_unconfirmed",
                         "task_write_unconfirmed","source_or_planning_failed","exam_source_failed",
-                        "timetable_source_failed","personal_todo_source_failed","homework_source_failed"],
+                        "timetable_source_failed","personal_todo_source_failed","homework_source_failed",
+                        "review_interval","mastery_feedback","daily_need_met","feedback_relief",
+                        "session_dismissed","daily_task_limit","workload_reduced","planning_deferred",
+                        "limited_preparation","scheduled_review","awaiting_replan"],
+    "current_learning_phase": ["orientation","development","practice","consolidation","final_review","multiple","no_exams"],
+    "preparation_status": ["limited_preparation","preparation_recorded","secure_feedback","practice_needed","help_needed","multiple","no_exams"],
+    "knowledge_status": ["unknown","secure","practice","help","multiple","no_exams"],
     "last_learning_feedback": ["secure","practice","help"],
     "last_workload_feedback": ["under","right","over"],
 }
 
 
+PREPARATION_KEYS = ("exam_preparation_minutes", "exam_preparation_sessions", "current_learning_phase",
+                    "next_study_session", "preparation_status", "knowledge_status")
+PHASE_CODES = {1:"orientation",2:"development",3:"practice",4:"consolidation",5:"final_review"}
+
+
 def diagnostic_entities(manager, profile):
     keys = [*TIME_KEYS, "next_plan", "planning_status", "planning_reason", *MINUTE_KEYS,
-            *COUNT_KEYS, "last_notification", "last_learning_feedback", "last_workload_feedback"]
+            *COUNT_KEYS, *PREPARATION_KEYS, "last_notification", "last_learning_feedback", "last_workload_feedback"]
     return [PlanningSensor(manager,profile,key) for key in keys]
 
 
@@ -106,12 +117,15 @@ class PlanningSensor(ChildSensor):
         if key in TIME_KEYS or key in ("next_plan","last_notification"):
             self._attr_device_class = SensorDeviceClass.TIMESTAMP
             self._attr_icon = "mdi:clock-outline"
-        if key in MINUTE_KEYS:
+        if key == "next_study_session":
+            self._attr_device_class = SensorDeviceClass.DATE
+            self._attr_icon = "mdi:calendar-clock"
+        if key in MINUTE_KEYS or key == "exam_preparation_minutes":
             self._attr_native_unit_of_measurement = "min"
         if key in ENUM_OPTIONS:
             self._attr_device_class = SensorDeviceClass.ENUM
             self._attr_options = ENUM_OPTIONS[key]
-        if key in ("last_learning_feedback","last_workload_feedback"):
+        if key in ("last_learning_feedback","last_workload_feedback","knowledge_status","preparation_status"):
             # Sensitive personal feedback; explicit opt-in just like grades.
             self._attr_entity_registry_enabled_default = False
 
@@ -136,6 +150,12 @@ class PlanningSensor(ChildSensor):
             self._attr_extra_state_attributes = {k:diag[k] for k in ("trigger","started","reason") if k in diag}
         elif key == "planning_reason":
             self._attr_native_value = diag.get("reason")
+            if diag.get("started", "")[:10] == now.date().isoformat():
+                rows = diag.get("result",{}).get("exam_preparation")
+                if rows is not None:
+                    self._attr_extra_state_attributes = {"exams": [
+                        {k:r.get(k) for k in ("subject","exam_date","reason","confirmed_open_minutes")}
+                        for r in rows], "as_of":diag.get("progress_at"), "stale":bool(diag.get("progress_stale"))}
         elif key in MINUTE_KEYS or key in COUNT_KEYS:
             # Never present yesterday's plan as today's result.
             result = diag.get("result",{}) if diag.get("started","")[:10] == now.date().isoformat() else {}
@@ -144,6 +164,8 @@ class PlanningSensor(ChildSensor):
             self._attr_extra_state_attributes = {"as_of":diag.get("progress_at" if progress_key else "started"),
                                                 "stale":bool(diag.get("progress_stale")) if progress_key else False,
                                                 "snapshot":True}
+        elif key in PREPARATION_KEYS:
+            self.update_preparation(diag,now,key)
         elif key == "last_notification":
             row = diag.get("notification",{})
             self._attr_native_value = datetime.fromisoformat(row["at"]) if row.get("at") else None
@@ -155,6 +177,39 @@ class PlanningSensor(ChildSensor):
             self._attr_native_value = row.get("answer")
             if row:
                 self._attr_extra_state_attributes = {"day":row["day"]}
+
+
+    def update_preparation(self, diag, now, key):
+        rows = (diag.get("result",{}).get("exam_preparation")
+                if diag.get("started", "")[:10] == now.date().isoformat() else None)
+        self._attr_native_value = None
+        self._attr_extra_state_attributes = {"as_of":diag.get("progress_at"),
+            "stale":bool(diag.get("progress_stale")), "snapshot":True}
+        if rows is None:
+            return
+        if key in ("exam_preparation_minutes","exam_preparation_sessions"):
+            field = "completed_minutes" if key.endswith("minutes") else "completed_sessions"
+            self._attr_native_value = sum(r[field] for r in rows)
+            if key.endswith("minutes"):
+                self._attr_extra_state_attributes["exams"] = [
+                    {k:r[k] for k in ("subject","exam_date","completed_minutes","completed_sessions",
+                                      "completed_days","completed_phases","last_completed","phase")}
+                    for r in rows]
+        elif key == "next_study_session":
+            dates = [date.fromisoformat(r["next_study_date"]) for r in rows if r.get("next_study_date")]
+            self._attr_native_value = min(dates,default=None)
+            self._attr_extra_state_attributes["estimated"] = True
+            self._attr_extra_state_attributes["exams"] = [
+                {k:r.get(k) for k in ("subject","exam_date","next_study_date","confirmed_open_minutes")}
+                for r in rows]
+        else:
+            values = [PHASE_CODES.get(r["phase"]) if key == "current_learning_phase" else r[key] for r in rows]
+            self._attr_native_value = ("no_exams" if not values else values[0]
+                                       if len(set(values)) == 1 else "multiple")
+            # Learning and confidence assessments are opt-in, like grades.
+            if key != "current_learning_phase":
+                fields = ("subject","exam_date",key,"reason") if key == "preparation_status" else ("subject","exam_date",key)
+                self._attr_extra_state_attributes["exams"] = [{k:r[k] for k in fields} for r in rows]
 
 
 class FamilyNotificationSensor(SensorEntity):

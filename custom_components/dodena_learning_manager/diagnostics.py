@@ -5,8 +5,11 @@ import logging
 
 from .const import DOMAIN
 from .models import SourceError, source_stage
-from .planning.budget import school_day, school_periods
+from .planning.budget import age_band, school_day, school_periods
 from .task_sync import TaskSync
+from .planning.pedagogy import LIMITS
+from .planning.preparation import decide, report
+from .feedback.history import latest_for
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,6 +63,7 @@ async def confirmed_counts(manager, profile, now, items=None):
     if items is None:
         items = await manager.api.todos(profile["todo"],True)
     count = minutes = pending = 0
+    by_exam, unconfirmed = {}, set()
     today = now.date().isoformat()
     for key, record in sync.scoped_records().items():
         if record.get("completed_on") or record.get("dismissed"):
@@ -68,9 +72,51 @@ async def confirmed_counts(manager, profile, now, items=None):
         if item and item["status"] == "needs_action" and str(item.get("due") or record["due"])[:10] <= today:
             count += 1
             minutes += record["minutes"]
+            by_exam[record["exam"]] = by_exam.get(record["exam"], 0) + record["minutes"]
         elif not item and record.get("attempted") and not record.get("uid") and record["due"] <= today and record["exam_day"] >= today:
             pending += 1
-    return {"confirmed_open_today":count,"confirmed_minutes":minutes,"unconfirmed_writes":pending}
+            unconfirmed.add(record["exam"])
+    return {"confirmed_open_today":count,"confirmed_minutes":minutes,"unconfirmed_writes":pending}, by_exam, unconfirmed
+
+
+def preparation_snapshot(profile, state, today, previous, by_exam, unconfirmed):
+    """Refresh evidence from observed records, never schedule work here.
+
+    Keep a blocked plan's reason if the underlying evidence has not changed.
+    Dates are estimates, not reservations. Confirmed open work is due today.
+    """
+    band = age_band(profile.get("birthday"),profile.get("age_band","13-15"),today)
+    cap = LIMITS[band][1]
+    result = []
+    for old in previous:
+        context = {k:old[k] for k in ("exam_key","scope","subject","exam_date","assessment","level")}
+        key = context["exam_key"]
+        related = [r for r in state.get("records",{}).values() if r["exam"] == key]
+        feedback = latest_for(profile,state,key,context["scope"],today)
+        decision = decide(context,today,related,feedback,band,cap)
+        confirmed = by_exam.get(key,0)
+        reason = old["reason"]
+        if key in unconfirmed:
+            reason = "task_write_unconfirmed"
+        elif reason == "task_cleanup_unconfirmed":
+            pass  # A read-only poll cannot finish the cleanup transaction.
+        elif confirmed:
+            if reason == "task_write_unconfirmed":
+                reason = decision.reason
+        elif reason in ("rest_day","homework_budget_exhausted","insufficient_budget",
+                        "daily_task_limit","feedback_relief","session_dismissed",
+                        "workload_reduced","planning_deferred"):
+            pass  # Retain actual plan constraints; polling does not reconsider them.
+        elif not decision.minutes:
+            reason = decision.reason
+        else:
+            reason = "awaiting_replan"
+        row = report(context,today,related,feedback,band,cap,profile.get("rest_day","auto"),
+                     decision,reason,confirmed)
+        row["allocated_minutes"] = old["allocated_minutes"]
+        row["confirmed_open_minutes"] = confirmed
+        result.append(row)
+    return result
 
 
 async def run_plan(manager, profile, now, trigger, lessons=None, long_day=None, **kwargs):
@@ -94,7 +140,19 @@ async def run_plan(manager, profile, now, trigger, lessons=None, long_day=None, 
                 long_day,_ = school_day(lessons,now.date(),now.tzinfo)
         result = await manager.plan(profile,now,lessons,long_day,**kwargs)
         with source_stage("personal_todo_source_failed"):
-            result.update(await confirmed_counts(manager,profile,now))
+            items = await manager.api.todos(profile["todo"],True)
+            sync = TaskSync(manager.api,manager.store,manager.entry.entry_id,profile)
+            await sync.observe(items,now.date())
+            counts, by_exam, unconfirmed = await confirmed_counts(manager,profile,now,items)
+            result.update(counts)
+            if state.get("spent_day") == now.date().isoformat():
+                spent = state.setdefault("spent_sessions", {})
+                spent.update({k:r["minutes"] for k,r in sync.records.items()
+                              if r.get("completed_on") == now.date().isoformat()})
+                result["completed_minutes"] = sum(spent.values())
+            if "exam_preparation" in result:
+                result["exam_preparation"] = preparation_snapshot(
+                    profile,state,now.date(),result["exam_preparation"],by_exam,unconfirmed)
         if result["unconfirmed_writes"] and not result.get("unconfirmed_cleanup"):
             result["planning_reason"] = "task_write_unconfirmed"
         partial = bool(result.get("unconfirmed_writes") or result.get("unconfirmed_cleanup"))
@@ -139,9 +197,12 @@ async def refresh_progress(manager,profile,now,items=None):
             items = await manager.api.todos(profile["todo"],True)
         sync = TaskSync(manager.api,manager.store,manager.entry.entry_id,profile)
         await sync.observe(items,now.date())
-        counts = await confirmed_counts(manager,profile,now,items)
+        counts, by_exam, unconfirmed = await confirmed_counts(manager,profile,now,items)
+        if "exam_preparation" in result:
+            counts["exam_preparation"] = preparation_snapshot(
+                profile,state,now.date(),result["exam_preparation"],by_exam,unconfirmed)
         spent = dict(state.get("spent_sessions",{})) if state.get("spent_day") == today else {}
-        spent.update({k:r["minutes"] for k,r in sync.scoped_records().items() if r.get("completed_on") == today})
+        spent.update({k:r["minutes"] for k,r in sync.records.items() if r.get("completed_on") == today})
         counts["completed_minutes"] = sum(spent.values())
         spent_changed = state.get("spent_day") == today and state.get("spent_sessions",{}) != spent
         if spent_changed:

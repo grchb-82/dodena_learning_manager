@@ -1,8 +1,9 @@
 """Conservative, configurable planning heuristics, not clinical or school rules."""
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import timedelta
 from .budget import age_band, school_periods
 from ..grades.book import match_subject, subject_key
+from .preparation import context_for, decide
 
 # Normal day by duration (<=4, <=6, <=8, >8 hours), Saturday, Sunday.
 GUIDES = {
@@ -129,37 +130,8 @@ def parse_levels(value):
 
 
 def session_need(exam, phase, today, records, feedback, day):
-    """One purposeful unit; no second pass to fill unused budget."""
-    days = (exam.start.date()-today).days
-    completed = [r for r in records if r.get("completed_on")]
-    last = max((r["completed_on"] for r in completed), default="")
-    if last == today.isoformat():
-        return 0
-    # No extra daily study if the previous session was recent. A new phase
-    # does not automatically override mastery or a short repetition interval.
-    since = (today - date.fromisoformat(last)).days if last else 999
-    spacing = {1: 4, 2: 3, 3: 2, 4: 1, 5: 1}[phase]
-    base = {1: 5, 2: 10, 3: 15, 4: 20, 5: 10}[phase]
-    if day.band == "6-9":
-        base = min(base, 10)
-    elif day.band == "16-18" and phase in (2, 3, 4):
-        base += 5
-    if feedback:
-        answer = feedback["answer"]
-        # Feedback concerns this exact exam/session, not an entire subject.
-        age = (today - date.fromisoformat(feedback["day"])).days
-        if answer == "secure" and 0 <= age <= 7:
-            if age < (2 if days == 1 else max(3, spacing)):
-                return 0
-            base = 5 if days == 1 else min(base, 10)
-        elif answer == "practice" and 0 <= age <= 7:
-            spacing = min(spacing, 1 if days <= 7 else 2)
-        elif answer == "help" and 0 <= age <= 7:
-            spacing = min(spacing, 1 if days <= 7 else 2)
-            base = min(base, 10)
-    if since < spacing:
-        return 0
-    return min(base, day.session_cap)
+    """Compatibility helper for one purposeful, evidence-aware unit."""
+    return decide(context_for(exam), today, records, feedback, day.band, day.session_cap).minutes
 
 
 def allocate_needs(candidates, available, slots, needs, regular_remaining, today):

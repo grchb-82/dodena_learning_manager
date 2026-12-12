@@ -6,7 +6,7 @@ Local, rule-based learning planning for Home Assistant. The integration uses exi
 
 Target platform: Home Assistant Core 2025.12 or newer. Install the WebUntis and/or Schulmanager Online integrations and configure a writable personal To-do list for each child. Local To-do is a suitable choice.
 
-**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.5`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
+**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.6`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
 
 **Manual installation:** Copy `custom_components/dodena_learning_manager` to the Home Assistant configuration directory under `custom_components/`, then restart.
 
@@ -78,6 +78,8 @@ After a restart, missed planning is caught up within the planning window. Notifi
 | 0 / past | No study session | Remove related open owned tasks during reconciliation; keep completed items. |
 
 A session is generated only when due for the current phase and when genuine exam-related work fits the age/day-specific allowance. Baseline spacing after a completed session: 4 days in orientation, 3 in development, 2 in practice, and 1 in consolidation/review. Baseline durations are 5, 10, 15, 20 and 10 minutes, scaled by the age-specific session cap; the oldest group receives five extra minutes in development, practice and consolidation. The final day is deliberately short. These are conservative planning heuristics, not measured durations or universal pedagogical prescriptions. There is no second pass to fill unused minutes.
+
+The planner also considers the accumulated, exam-specific preparation evidence. Four or five days before a major or unclassified exam, a single previous day of preparation, very brief recorded effort, or missing substantive practice can justify a shorter learning check one day after the last session. The check is capped at 10 minutes for ages 6–9 and 15 minutes otherwise, within the existing day and session allowances. A recognized short test can retain normal spacing after one substantive practice day. No missing phase is assigned retroactively; no total-minute quota is enforced. Valid confidence feedback takes precedence over thin recorded preparation. Daily workload feedback is not evidence of subject mastery. The number of recorded sessions, minutes, distinct days and completed phases are descriptive, not a measure of mastery.
 
 One unfinished owned task per exam is reused if it remains useful. No-longer-needed or unallocated open owned tasks are removed, rather than moved into an ever-growing backlog. Completed To-do items are retained; their local records support spaced learning and are pruned 90 days after the exam, without deleting completed list items. Phase transitions may replace obsolete open sessions, with a reminder about unfinished material. The exam's supplied description is included; the integration does not invent exam topics. The next day's lessons may supply a prompt to prepare questions. Level-specific instructions range from guided basic examples to independent transfer and reasoning; they do not increase the time allocation.
 
@@ -232,3 +234,23 @@ Receipts are persisted before sending to avoid repeated pushes on restart or aft
 Each child's device now has timestamps for morning, afternoon, manual and feedback-triggered planning attempts, the next pending scheduled slot, status and reason, charged homework effort, confirmed open study minutes/tasks, completed study minutes, upcoming exams and the last child notification. The family device exposes the last parent-notification attempt. A scheduled slot can be overdue or estimated; it is not a guaranteed future execution time. Historical v0.1.4.2 date-only markers cannot reconstruct exact past timestamps, so those sensors start unknown until actual planning occurs. The next afternoon slot uses the latest timetable read and configured care floor; it is provisional when the timetable is missing.
 
 The status distinguishes successful plans, including legitimately empty plans, unconfirmed task changes, failed input/plan stages and interrupted runs. Plan-derived values are for today's latest recorded plan. Open study task counts and minutes and completed study minutes are refreshed by normal five-minute polling without creating assignments. The values carry snapshot timestamps and a stale flag when progress cannot be confirmed. Charged homework minutes remain estimates from the latest plan; they are not measured time. The two personal feedback sensors are disabled by default; enable them deliberately if other HA users may see the data. Operational activity is added to the HA logbook when its service and the corresponding entity are available. Activity messages contain status codes but no grade values, assignment text or feedback payloads. Parent-notification diagnostics refer to the latest recipient attempt, not a delivery confirmation for all phones.
+
+
+## Exam preparation overview (v0.1.6)
+
+Apply the v0.1.6 changed-file archive on top of v0.1.5 and restart Home Assistant. Existing managed task history is reused; the next eligible planning run re-evaluates today's work once under the new preparation policy. A manual `dodena_learning_manager.plan_now` can also be used. No reset of the local store is necessary.
+
+Each child's device adds six sensors:
+
+| Sensor | Meaning |
+|---|---|
+| Total exam preparation | Estimated minutes from completed managed sessions for currently upcoming exams; per-exam details in `exams` attributes. |
+| Completed exam study sessions | Number of recorded completed sessions for upcoming exams. |
+| Current study phase | Common current phase, or multiple phases. |
+| Next estimated study session | Earliest date of a confirmed open session due today or a pedagogical estimate for a later day; no guarantee of future allocation. |
+| Preparation status | Descriptive evidence/feedback category; disabled by default. |
+| Knowledge status | Recent valid session feedback, unknown without it; disabled by default. |
+
+Totals are for upcoming exams in the 21-day planning window, not a lifetime total. Per-exam records are separated by calendar identity and supplied content scope. Older completed sessions without a scope can contribute only to the same exam identity. Confirmed completed evidence survives personal-list changes; open-task writes remain restricted to their configured targets. Previous source data, untracked study, and exact mastery cannot be reconstructed. Completion minutes are the planned estimates, not measured durations. Preparation sensors update after a plan and on normal progress polling; they are unknown until a current-day plan has produced a snapshot. Later-date estimates use current evidence and explicit rest days; future homework, school load, automatic rest decisions and new feedback can change the outcome. The detailed planning reason includes per-exam explanations, including review spacing, completed daily work, confidence feedback, workload, rest, task limits and deferred work. No extra tasks are created by diagnostic polling.
+
+Preparation and knowledge assessments are opt-in sensor entities. Other diagnostic sensors can expose subjects, dates, preparation counts and planning reason codes to HA users and Recorder. Enable or disable these according to your household's privacy needs. Grade-based prioritization continues to be optional; grades and educational levels do not create a mandatory time quota.
