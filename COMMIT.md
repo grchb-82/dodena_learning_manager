@@ -1,12 +1,10 @@
-# Commit Title
+# Commit title
 
-Introduce persistent learning journals and evidence-based preparation progress for v0.1.7
+Infer homework deadlines, hide managed task IDs and balance exam preparation in v0.1.8
 
-# Commit Notes
+## Commit notes
 
-- Preserve observed completed study activities across list deletion, list changes and ledger pruning, with separate estimated and reported minutes.
-- Bind feedback to the exact exam, topic and completion revision; distinguish confidence, reported self-checks and reported external checks.
-- Track individual preparation milestones, explicit exam topics, daily progress history and independent study; stop assigning completed preparation plans without increasing workload.
-- Add secure journal actions, learner-owned study entry, topic and goal management, retention and grade links.
-- Expose optional progress, topic evidence and period-based learning sensors; archive exam progress and compare suitable study methods using comparable graded exams.
-- Document journal usage, privacy and adaptive planning in German and English configuration metadata.
+- Infer missing homework deadlines from the next matching timetable lesson, preserve explicit school dates and freeze past inferred deadlines.
+- Remove temporary ownership markers after confirmed creation and migrate existing managed tasks using their persisted UID and accepted content signature.
+- Balance overlapping exam preparation using journal progress and actual deferral days while preserving next-day exam priority, workload limits and feedback relief.
+- Record per-exam deferral and assignment dates in the learning journal and expose competition reasons and inferred homework dates in planning diagnostics.

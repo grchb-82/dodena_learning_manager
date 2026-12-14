@@ -8,6 +8,8 @@ from homeassistant.helpers.event import async_track_time_interval, async_track_t
 from .models import exam_events, source_stage, text, digest
 from .providers.ha import HomeAssistantProvider
 from .providers.homework import HomeworkPolicy, assess_homework, accounted_effort
+from .providers.homework_due import infer_deadlines
+from .planning.fairness import order, record_deferrals
 from .planning.budget import school_day
 from .planning.pedagogy import day_plan, allocate_needs, level_for, LEVEL_HINTS, needs_homework_source, home_fraction
 from .feedback.history import latest_for, workload_factor
@@ -19,7 +21,7 @@ from .grades.book import prioritize, new_book
 from .diagnostics import afternoon_time, run_plan, activity, notification_result, family_notification_result, refresh_progress
 from .notifications import FamilyNotifications, settings, due, child_target, parent_targets, format_lines
 from .providers.companion import same_target
-from .journal.core import sync_records, completed_today as manual_completed, records_for, snapshot, METHODS
+from .journal.core import sync_records, reconcile_manual_effort, records_for, snapshot, METHODS
 from .journal.planning import assess as assess_journal
 from .journal.statistics import preferred_method
 
@@ -120,7 +122,7 @@ class LearningManager:
         state = self.store.child(profile)
         # On config changes, replan once without resetting ownership or completion history.
         planning_profile = {k:v for k,v in profile.items() if k not in ("notify_exam_reminders","notify_after_school","notify_evening_summary")}
-        fingerprint = digest("pedagogy-v3", json.dumps(planning_profile,sort_keys=True))
+        fingerprint = digest("pedagogy-v4", json.dumps(planning_profile,sort_keys=True))
         if state.get("config") != fingerprint:
             state.pop("morning",None)
             state.pop("afternoon",None)
@@ -173,7 +175,10 @@ class LearningManager:
         with source_stage("homework_source_failed"):
             policy = HomeworkPolicy.from_profile(profile)
             source = await self.api.homework(profile) if needs_homework_source(profile) else []
-            homework = assess_homework(profile["provider"],source,items,today,tz,policy)
+            state = self.store.child(profile)
+            inferred, deadline_cache = await infer_deadlines(self.api,profile,source,today,tz,state.get("homework_deadlines",{}))
+            homework = assess_homework(profile["provider"],source,items,today,tz,policy,inferred=inferred)
+            state["homework_deadlines"] = deadline_cache
         sync = TaskSync(self.api,self.store,self.entry.entry_id,profile)
         await sync.observe(items,today)
         await self.cleanup_old_targets(profile, sync)
@@ -182,7 +187,7 @@ class LearningManager:
         spent_sessions = sync.state.setdefault("spent_sessions", {})
         spent_sessions.update({key: r["minutes"] for key, r in sync.records.items()
                                if r.get("completed_on") == iso})
-        spent_sessions.update(manual_completed(sync.state,today))
+        reconcile_manual_effort(spent_sessions, sync.state, today)
         spent = sum(spent_sessions.values())
         await self.store.save()
         active = active_exams(exams,today)
@@ -292,7 +297,10 @@ class LearningManager:
                 candidates.append((exam,p))
         if profile.get("grade_planning",False):
             candidates = prioritize(candidates,sync.state.get("grade_book",new_book()),today)
-        allocations = allocate_needs(candidates,available,slots,needs,regular,today)
+        if allow_new and not relief:
+            candidates = order(candidates, assessments, sync.state, today, selected, profile)
+        allocations = allocate_needs(candidates,available,slots,needs,regular,today,
+                                     parallel=allow_new and not relief)
         chosen = {selected[e][0] for e in allocations if e in selected}
         # Remove no-longer-needed owned open work instead of hiding a backlog
         # under tomorrow's date. Never remove completed or foreign items.
@@ -393,9 +401,12 @@ class LearningManager:
                 remaining = available - sum(allocations.values())
                 reason = ("task_cleanup_unconfirmed" if uncertain else
                           "homework_budget_exhausted" if ceiling-effort < 5 and effort else
+                          "other_exam_priority" if allocations and slots > 0 and available >= 5
+                          and ((exam.start.date()-today).days <= 7 or regular >= 5) else
                           "insufficient_budget" if remaining < 5 else
                           "daily_task_limit" if len(allocations) >= slots else
                           "insufficient_budget")
+            reasons[exam.key] = reason
             related = records_for(sync.state,context)
             row = report(context,today,related,feedbacks[exam.key],day.band,
                          day.session_cap,profile.get("rest_day","auto"),decision,reason,assigned)
@@ -403,6 +414,13 @@ class LearningManager:
             if reason == "preparation_complete":
                 row["next_study_date"] = None
             preparations.append(row)
+        confirmed_assignments = {r["exam"] for r in sync.scoped_records().values()
+                                 if r.get("uid") and not r.get("dismissed") and not r.get("pending_update")
+                                 and r["due"] == iso and r["exam"] in allocations}
+        history = record_deferrals(sync.state, assessments, reasons, confirmed_assignments, today,
+                                   count=allow_new and not relief and not uncertain and bool(confirmed_assignments))
+        for row in preparations:
+            row["deferred_days"] = history[row["exam_key"]]
         await self.store.save()
         return {"exam_preparation": preparations, "budget_minutes": budget, "planning_ceiling_minutes": ceiling,
                 "homework_minutes": effort, "school_minutes": day.school_minutes,
@@ -413,6 +431,8 @@ class LearningManager:
                 "allocated_minutes": sum(allocations.values()),
                 "homework_counts": homework.counts,
                 "homework_current_minutes": homework.minutes,
+                "homework_inferred_due_count": len(inferred),
+                "homework_inferred_due_dates": sorted({d.isoformat() for d in inferred.values()}),
                 "homework_deducted": policy.deduct and needs_homework_source(profile),
                 "homework_max_age": policy.max_age,
                 "homework_include_undated": policy.include_undated,
@@ -455,7 +475,10 @@ class LearningManager:
             if item and item["status"] == "needs_action" and str(item.get("due") or record["due"])[:10] <= today.isoformat():
                 lines.append(text(item["summary"]))
         source = await self.api.homework(profile) if needs_homework_source(profile) else []
-        homework = assess_homework(profile["provider"],source,items,today,now.tzinfo,HomeworkPolicy.from_profile(profile), evening=True)
+        inferred, cache = await infer_deadlines(self.api,profile,source,today,now.tzinfo,sync.state.get("homework_deadlines",{}))
+        homework = assess_homework(profile["provider"],source,items,today,now.tzinfo,HomeworkPolicy.from_profile(profile), evening=True,inferred=inferred)
+        sync.state["homework_deadlines"] = cache
+        await self.store.save()
         lines.extend("Hausaufgabe: "+h.title for h in homework.items)
         return (lines,completed) if with_completion else lines
 

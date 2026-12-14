@@ -91,7 +91,7 @@ ENUM_OPTIONS = {
                         "timetable_source_failed","personal_todo_source_failed","homework_source_failed",
                         "review_interval","mastery_feedback","daily_need_met","feedback_relief",
                         "session_dismissed","daily_task_limit","workload_reduced","planning_deferred",
-                        "limited_preparation","scheduled_review","awaiting_replan","preparation_complete"],
+                        "limited_preparation","scheduled_review","awaiting_replan","preparation_complete","other_exam_priority"],
     "current_learning_phase": ["orientation","development","practice","consolidation","final_review","multiple","no_exams"],
     "preparation_status": ["limited_preparation","preparation_recorded","secure_feedback","practice_needed","help_needed","multiple","no_exams"],
     "knowledge_status": ["unknown","secure","practice","help","multiple","no_exams"],
@@ -155,7 +155,7 @@ class PlanningSensor(ChildSensor):
                 rows = diag.get("result",{}).get("exam_preparation")
                 if rows is not None:
                     self._attr_extra_state_attributes = {"exams": [
-                        {k:r.get(k) for k in ("subject","exam_date","reason","confirmed_open_minutes")}
+                        {k:r.get(k) for k in ("subject","exam_date","reason","confirmed_open_minutes","deferred_days")}
                         for r in rows], "as_of":diag.get("progress_at"), "stale":bool(diag.get("progress_stale"))}
         elif key in MINUTE_KEYS or key in COUNT_KEYS:
             # Never present yesterday's plan as today's result.
@@ -165,6 +165,9 @@ class PlanningSensor(ChildSensor):
             self._attr_extra_state_attributes = {"as_of":diag.get("progress_at" if progress_key else "started"),
                                                 "stale":bool(diag.get("progress_stale")) if progress_key else False,
                                                 "snapshot":True}
+            if key == "homework_effort":
+                self._attr_extra_state_attributes.update(inferred_due_count=result.get("homework_inferred_due_count"),
+                                                        inferred_due_dates=result.get("homework_inferred_due_dates", []))
         elif key in PREPARATION_KEYS:
             self.update_preparation(diag,now,key)
         elif key == "last_notification":

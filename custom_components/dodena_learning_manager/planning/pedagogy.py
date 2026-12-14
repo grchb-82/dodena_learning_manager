@@ -134,17 +134,33 @@ def session_need(exam, phase, today, records, feedback, day):
     return decide(context_for(exam), today, records, feedback, day.band, day.session_cap).minutes
 
 
-def allocate_needs(candidates, available, slots, needs, regular_remaining, today):
+def allocate_needs(candidates, available, slots, needs, regular_remaining, today, *, parallel=False):
     result = {}
-    for exam, _ in candidates:
+    for index, (exam, _) in enumerate(candidates):
         if slots <= 0 or available < 5:
             break
         days = (exam.start.date()-today).days
         room = available if days <= 7 else min(available, regular_remaining)
+        reserve_regular = 0
+        if parallel and days > 1 and slots > 1 and available >= 10:
+            # Reserve one short session for the next eligible competitor.
+            later = next((e for e, _ in candidates[index+1:] if needs.get(e.key,0) >= 5
+                          and ((e.start.date()-today).days <= 7 or regular_remaining >= 5)), None)
+            if later is not None:
+                far_later = (later.start.date()-today).days > 7
+                candidate_room = min(room, available-5)
+                if far_later and days > 7:
+                    candidate_room = min(candidate_room, regular_remaining-5)
+                if candidate_room >= 5:
+                    room = candidate_room
+                    reserve_regular = 5 if far_later else 0
         value = min(needs.get(exam.key, 0), room // 5 * 5)
         if value >= 5:
             result[exam.key] = value
             available -= value
-            regular_remaining = max(0, regular_remaining-value)
+            # Near-exam flexible minutes may protect a distant exam's regular
+            # allowance, but the distant exam itself never spends flex minutes.
+            regular_used = min(value, max(0, regular_remaining-reserve_regular))
+            regular_remaining -= regular_used
             slots -= 1
     return result

@@ -1,38 +1,29 @@
-# v0.1.7 – Learning Journal and Evidence-Based Preparation Progress
+# v0.1.8 – Timetable Deadlines and Parallel Exam Preparation
 
 ## Fixes
 
-- Preserve observed completed work beyond task-list changes and ownership-ledger cleanup. Reopening a task revokes its previous completion evidence; stale notification replies cannot validate a new completion of the same task.
-- Separate topic-specific confidence from overall exam preparation and distinguish recorded effort from learning evidence.
-- Include independently reported study in the existing daily workload and session limits.
+- Avoid leaving unprepared exams behind repeatedly prioritized examinations. Eligible deferrals are recorded per exam and content scope and increase priority after two separate days of competition since the last confirmed assignment or completion. Exams tomorrow retain absolute priority.
+- Remove technical ownership IDs from confirmed managed To-do descriptions. The exact creation payload and UID must be confirmed before removing the temporary marker. Confirmed tasks use their persisted UID and accepted content signature; ambiguous writes do not trigger duplicate creation.
 
-## Persistent Learning Journal
+## Homework Deadlines
 
-- Automatically record observed managed study completions, learning methods, topic and exam scope, estimated duration, known completion date and associated feedback.
-- Record, correct or remove independent study with reported duration, method, optional exam and topic, and optional self-reported check results. Learners can submit their own study through a uniquely bound Companion App account; external checks and administrative changes require an administrator.
-- Keep daily progress snapshots, historical examination records, workload responses and grade links in local storage. The default journal retention is 730 days and is configurable per child.
-- Read paginated journal entries with `get_journal`; use `log_study`, `log_own_study`, `update_study`, `delete_study`, `set_journal_topics`, `set_goal_exemption`, `set_journal_retention` and `link_journal_grade` as appropriate.
+- Infer missing deadlines from the next matching timed lesson using WebUntis assignment metadata or the dated Schulmanager homework title. Explicit school deadlines take precedence.
+- Skip known cancellations and match recognized subject labels and aliases. Freeze past inferred deadlines and revise future deadlines when a relevant timetable change is visible.
+- Apply inferred dates to the homework age filter, daily effort estimate and evening summary. Missing or insufficient timetable data falls back to the existing homework policy; school and copied homework items are not edited.
+- Expose inferred deadline counts and dates through the homework effort sensor and manual planning response.
 
-## Adaptive Preparation
+## Parallel Exam Preparation
 
-- Track confirmed topics only when explicitly supplied in a calendar description or by an administrator. Where topics are unknown, report generic preparation-process milestones instead of invented curriculum coverage.
-- Use preparation progress, worked topics, topics with reported successful checks and topics with reported external checks as distinct indicators. The orientation target progresses toward the day before an exam; actual progress depends on evidence and can decrease when new gaps are reported.
-- Close a topic after a successful time-separated check, a reported external check or a justified exemption. General confidence and a single self-check can reduce the immediate workload without claiming complete preparation.
-- Use age and school workload limits, rest days and the existing daily task limit. A completed preparation plan requires no additional routine assignments. Gaps do not trigger quota-driven catch-up work.
-- Ask about the outcome of short self-checks embedded in suitable study sessions. Positive answers affect the next plan directly; no response is required. Keep confidence and external verification separate.
-- When grade-based planning is enabled, comparable archived exams can provide a conservative tie-breaker between suitable active study methods after sufficient observations. This is not a causal assessment and never increases the time allowance.
+- Combine exam urgency, actual journal progress, lack of previous preparation and prior eligible deferrals to distribute study across overlapping exam windows.
+- Protect a short regular allowance for another eligible exam when budget and daily session slots permit it. Flexible headroom remains restricted to near exams. No new work is forced on rest days, after relief feedback, or beyond workload and session limits.
+- Store `deferred_days` and `assignment_days` in each journal exam record. The planning reason `other_exam_priority` identifies a competing exam; repeated planning on the same day does not inflate waiting credit.
 
-## Sensors and journal access
+## Upgrade Notes
 
-- Add optional actual and orientation-target preparation percentage, preparation gap, worked/checked/externally checked topic percentage, open and closed goals, study time today/this week/this month/this school year, completed activities and archived exams.
-- The progress sensors display the nearest upcoming exam with individual exam values in their attributes. Unknown topic coverage is unavailable rather than shown as zero. Detailed journal data remains accessible through administrator actions, not large sensor attributes.
+Apply this changed-file archive over v0.1.7.1 and restart Home Assistant. The planner reevaluates the current plan in its next eligible run. `dodena_learning_manager.plan_now` can trigger an immediate reevaluation.
 
-## Upgrade notes
+Existing managed To-do entries with confirmable ownership are migrated as they are observed. Older entries without retained ledger records, or entries whose identity cannot be confirmed, are not modified. The marker may remain temporarily until a remote write is confirmed. Do not edit the title, due date or description of managed study tasks manually; conflicting content stops reconciliation to protect unrelated items. Check off the task normally.
 
-Apply this changed-file archive to v0.1.6 and restart Home Assistant. Existing observed completed records are imported when reconciled; previously missing activity or exam metadata cannot be reconstructed. Run `dodena_learning_manager.plan_now` to evaluate the new rules immediately.
+Inferred deadlines are based on the calendar data actually exposed by the school integration. Date-only assignment metadata cannot reliably identify a later lesson on the same day. Incomplete historical schedules and unknown subject matches cannot safely reconstruct a missing deadline. The daily high-water homework estimate still protects against assigning additional work after previously observed homework effort.
 
-Enable journal sensors deliberately if their visibility and Recorder retention are suitable. The journal stores observed completion estimates and reported actual durations separately. A value of 100% indicates the currently required preparation milestones are met, not a validated mastery score or a guaranteed grade.
-
-Use the exam ID returned by `get_journal` for explicit topic, grade and activity links. Calendar topics are recognized only from a single labelled `Themen:`, `Prüfungsstoff:` or `Topics:` line with semicolon-separated items. No actual exam answers are generated or assessed automatically. The notification response remains voluntary and reported by the learner. Historical grade associations are made only when unambiguous or explicitly linked.
-
-The full journal is accessed through actions and sensors; no dedicated frontend card is installed. A separate Companion App user binding is required for learner-owned entry. Local journal retention does not change grade-book, To-do provider or Home Assistant Recorder retention.
+Back up the integration store and To-do lists before upgrading. An older version expects visible ownership markers; rollback requires restoring matching pre-upgrade data, not merely the older integration files.

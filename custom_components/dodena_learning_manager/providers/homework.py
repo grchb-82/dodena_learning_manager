@@ -64,7 +64,8 @@ def schulmanager_list_date(title):
     return None
 
 
-def assess_homework(provider, source, personal, today, tz, policy, evening=False):
+def assess_homework(provider, source, personal, today, tz, policy, evening=False, inferred=None):
+    inferred = inferred or {}
     states = marker_states(personal)
     personal_due = {}
     for item in personal:
@@ -113,10 +114,11 @@ def assess_homework(provider, source, personal, today, tz, policy, evening=False
         if not title.strip(": "):
             counts["empty"] += 1
             continue
-        # Only original school dates determine age. Personal dates may restrict
-        # scheduling, but cannot turn an old or undated school record into new work.
-        reference = due or listed
-        if (due and due > horizon) or (due is None and listed and listed > today):
+        # Original dates or a stable timetable-derived date determine age.
+        # Personal copies cannot turn old or unknown work into new work.
+        derived = inferred.get(uid) if due is None else None
+        reference = due or derived or listed
+        if ((due or derived) and (due or derived) > horizon) or (due is None and listed and listed > today):
             counts["ignored_future"] += 1
             continue
         if reference is None and not policy.include_undated:
@@ -125,6 +127,8 @@ def assess_homework(provider, source, personal, today, tz, policy, evening=False
         if reference is not None and cutoff is not None and reference < cutoff:
             counts["ignored_old"] += 1
             continue
+        if due is None:
+            due = derived
         if due is None:
             dates = set().union(*(personal_due.get(m, set()) for m in markers))
             if len(dates) == 1:

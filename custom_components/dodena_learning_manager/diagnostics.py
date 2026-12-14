@@ -10,7 +10,7 @@ from .task_sync import TaskSync
 from .planning.pedagogy import LIMITS
 from .planning.preparation import decide, report
 from .feedback.history import latest_for
-from .journal.core import snapshot, completed_today as manual_completed, records_for
+from .journal.core import snapshot, reconcile_manual_effort, records_for
 from .journal.planning import assess as assess_journal
 
 _LOGGER = logging.getLogger(__name__)
@@ -105,7 +105,7 @@ def preparation_snapshot(profile, state, today, previous, by_exam, unconfirmed):
                 reason = decision.reason
         elif reason in ("rest_day","homework_budget_exhausted","insufficient_budget",
                         "daily_task_limit","feedback_relief","session_dismissed",
-                        "workload_reduced","planning_deferred"):
+                        "workload_reduced","planning_deferred","other_exam_priority"):
             pass  # Retain actual plan constraints; polling does not reconsider them.
         elif not decision.minutes:
             reason = decision.reason
@@ -116,6 +116,7 @@ def preparation_snapshot(profile, state, today, previous, by_exam, unconfirmed):
         row["journal_progress"] = snapshot(state,context,today)
         if decision.reason == "preparation_complete":
             row["next_study_date"] = None
+        row["deferred_days"] = old.get("deferred_days",[])
         row["allocated_minutes"] = old["allocated_minutes"]
         row["confirmed_open_minutes"] = confirmed
         result.append(row)
@@ -152,7 +153,7 @@ async def run_plan(manager, profile, now, trigger, lessons=None, long_day=None, 
                 spent = state.setdefault("spent_sessions", {})
                 spent.update({k:r["minutes"] for k,r in sync.records.items()
                               if r.get("completed_on") == now.date().isoformat()})
-                spent.update(manual_completed(state,now.date()))
+                reconcile_manual_effort(spent, state, now.date())
                 result["completed_minutes"] = sum(spent.values())
             if "exam_preparation" in result:
                 result["exam_preparation"] = preparation_snapshot(
@@ -211,7 +212,7 @@ async def refresh_progress(manager,profile,now,items=None):
                 profile,state,now.date(),result["exam_preparation"],by_exam,unconfirmed)
         spent = dict(state.get("spent_sessions",{})) if state.get("spent_day") == today else {}
         spent.update({k:r["minutes"] for k,r in sync.records.items() if r.get("completed_on") == today})
-        spent.update(manual_completed(state,now.date()))
+        reconcile_manual_effort(spent, state, now.date())
         counts["completed_minutes"] = sum(spent.values())
         spent_changed = state.get("spent_day") == today and state.get("spent_sessions",{}) != spent
         if spent_changed:

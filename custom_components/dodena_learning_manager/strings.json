@@ -405,6 +405,7 @@
           "daily_need_met": "Study session already completed today",
           "feedback_relief": "Relief after learner feedback",
           "session_dismissed": "Study task dismissed",
+          "other_exam_priority": "Another exam takes priority",
           "daily_task_limit": "Daily session limit reached",
           "workload_reduced": "Study reduced after workload feedback",
           "planning_deferred": "Further planning deferred",
