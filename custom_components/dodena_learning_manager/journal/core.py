@@ -105,6 +105,20 @@ def completed_today(state, today):
             if row['source'] == 'manual' and row['status'] == 'completed' and row['completed_on'] == today.isoformat()}
 
 
+def reconcile_manual_effort(spent_sessions, state, today):
+    """Refresh editable journal entries, preserving observed managed effort.
+
+    Managed task IDs are digests. Only the reserved manual_ namespace is
+    replaced, so deleting or redating an entry cannot leave phantom minutes
+    or consume a session slot for the wrong day.
+    """
+    current = completed_today(state, today)
+    for key in list(spent_sessions):
+        if key.startswith('manual_') and key not in current:
+            del spent_sessions[key]
+    spent_sessions.update(current)
+
+
 def register_exam(state, context, today):
     journal = data_for(state)
     key = exam_id(context)
