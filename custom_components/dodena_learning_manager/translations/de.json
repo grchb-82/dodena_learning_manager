@@ -1,5 +1,5 @@
 {
-  "title": "DODENA Learning Manager",
+  "title": "DODENA MATHEMARCH",
   "config": {
     "step": {
       "user": {
@@ -115,7 +115,10 @@
           "remove": "Kind entfernen",
           "parents": "Eltern-Geräte",
           "grades": "Noten verwalten",
-          "notifications": "Benachrichtigungen und Zusammenfassungen"
+          "notifications": "Benachrichtigungen und Zusammenfassungen",
+          "phase6": "phase6-Anbindung",
+          "screen_time": "Family Link – Bildschirmzeit",
+          "panel_access": "Seitenleisten-Zugriff"
         }
       },
       "add": {
@@ -326,6 +329,69 @@
           "evening_time": "Versandzeit des Tagesabschlusses (HH:MM)",
           "positive_summary": "Positiver Tagesabschluss nach erledigter Lernarbeit"
         }
+      },
+      "phase6": {
+        "title": "phase6-Anbindung",
+        "data": {
+          "child_id": "Kind"
+        }
+      },
+      "screen_time": {
+        "title": "Bildschirmzeit",
+        "data": {
+          "child_id": "Kind"
+        }
+      },
+      "panel_access": {
+        "title": "Seitenleisten-Zugriff",
+        "data": {
+          "child_id": "Kind"
+        }
+      },
+      "phase6_profile": {
+        "title": "phase6-Konto und Kind",
+        "description": "Wähle das passende phase6-Profil. Leer deaktiviert die Anbindung.",
+        "data": {
+          "source": "phase6-Profil"
+        }
+      },
+      "phase6_subject": {
+        "title": "Schulfach zuordnen",
+        "description": "Vokabelsammlung: {collection}. Leer = nur allgemeine Lernzeit, keine Prüfungszuordnung.",
+        "data": {
+          "subject": "Schulfach (optional)"
+        }
+      },
+      "screen_time_limits": {
+        "title": "Wochenlimits",
+        "description": "Optional: Grundzeit × individueller phase6-Wochenfortschritt, auf 5 Minuten gerundet. Andere Automationen für dieselben Entitäten deaktivieren.",
+        "data": {
+          "enabled": "Automatisch montags um 05:00 übertragen",
+          "confirm_minutes": "Ich bestätige, dass alle ausgewählten Entitäten Minuten verwenden",
+          "minimum": "Untergrenze (Minuten, 5er-Schritte)",
+          "maximum": "Obergrenze (Minuten, 5er-Schritte)",
+          "target_monday": "Montag: Family-Link-Entität",
+          "base_monday": "Montag: Grundbildschirmzeit (Minuten)",
+          "target_tuesday": "Dienstag: Family-Link-Entität",
+          "base_tuesday": "Dienstag: Grundbildschirmzeit (Minuten)",
+          "target_wednesday": "Mittwoch: Family-Link-Entität",
+          "base_wednesday": "Mittwoch: Grundbildschirmzeit (Minuten)",
+          "target_thursday": "Donnerstag: Family-Link-Entität",
+          "base_thursday": "Donnerstag: Grundbildschirmzeit (Minuten)",
+          "target_friday": "Freitag: Family-Link-Entität",
+          "base_friday": "Freitag: Grundbildschirmzeit (Minuten)",
+          "target_saturday": "Samstag: Family-Link-Entität",
+          "base_saturday": "Samstag: Grundbildschirmzeit (Minuten)",
+          "target_sunday": "Sonntag: Family-Link-Entität",
+          "base_sunday": "Sonntag: Grundbildschirmzeit (Minuten)"
+        }
+      },
+      "panel_user": {
+        "title": "HA-Benutzer des Kindes",
+        "description": "Nicht-Admin-Benutzer-ID; leer nutzt nur die eindeutig verifizierte Companion-Zuordnung.",
+        "data": {
+          "user_id": "HA-Benutzer-ID"
+        }
       }
     },
     "error": {
@@ -342,7 +408,11 @@
       "invalid_subject_levels": "Eindeutige Fach=G/M/E-Zuordnungen mit Semikolon oder Zeilenumbruch eingeben.",
       "invalid_feedback_notify": "Feedback benötigt einen eindeutigen, verfügbaren Mobile-App-Empfänger im Benachrichtigungsfeld. Kein anderes Kind oder Elternteil darf dasselbe Gerät verwenden.",
       "invalid_feedback_user": "Erwartet wird eine 32-stellige hexadezimale Home-Assistant-Benutzer-ID.",
-      "invalid_notification_schedule": "Bitte gültige Uhrzeiten zwischen 16:00 und 20:30 und Erinnerungstage von 1 bis 21 eingeben."
+      "invalid_notification_schedule": "Bitte gültige Uhrzeiten zwischen 16:00 und 20:30 und Erinnerungstage von 1 bis 21 eingeben.",
+      "invalid_phase6_source": "phase6-Profil nicht verfügbar oder bereits zugeordnet.",
+      "invalid_subject": "Ungültiges Schulfach.",
+      "invalid_screen_time": "phase6-Anbindung, sieben unterschiedliche Minuten-Entitäten und gültige Grenzen erforderlich.",
+      "invalid_panel_user": "Keine gültige, eindeutige Nicht-Admin-Benutzer-ID."
     },
     "abort": {
       "single_instance_allowed": "Nur eine Familieninstanz ist erlaubt.",
@@ -537,6 +607,18 @@
       },
       "journal_closed_goals": {
         "name": "Abgeschlossene Lernziele"
+      },
+      "phase6_minutes_today": {
+        "name": "phase6 Lernzeit heute"
+      },
+      "phase6_cards_planned": {
+        "name": "phase6 geplante Karten"
+      },
+      "phase6_weekly_progress": {
+        "name": "phase6 Wochenfortschritt"
+      },
+      "screen_time_weekly": {
+        "name": "Bestätigtes Family-Link-Wochenlimit"
       }
     },
     "button": {

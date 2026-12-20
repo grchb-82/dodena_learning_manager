@@ -1,4 +1,4 @@
-# DODENA Learning Manager
+# DODENA MATHEMARCH
 
 Local, rule-based learning planning for Home Assistant. The integration uses existing school calendars, homework sources, personal To-do lists and notification targets. It creates per-child budget and planning diagnostics sensors, planning buttons and optional grade and feedback sensors, supports scheduled family summaries, opt-in exam reminders and actionable learner feedback, but creates no helpers and does not access school accounts directly.
 
@@ -6,11 +6,11 @@ Local, rule-based learning planning for Home Assistant. The integration uses exi
 
 Target platform: Home Assistant Core 2025.12 or newer. Install the WebUntis and/or Schulmanager Online integrations and configure a writable personal To-do list for each child. Local To-do is a suitable choice.
 
-**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.7.1`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
+**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.9`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
 
 **Manual installation:** Copy `custom_components/dodena_learning_manager` to the Home Assistant configuration directory under `custom_components/`, then restart.
 
-Go to **Settings → Devices & services → Add integration → DODENA Learning Manager**. Configure the parent devices first, select the school system, then create the first child profile. Open the integration's options to add or edit more children. Enter the child name and optional birthday first, then select sources. Options are available in German and English. Generated task and notification content is German in this release.
+Go to **Settings → Devices & services → Add integration → DODENA MATHEMARCH**. Configure the parent devices first, select the school system, then create the first child profile. Open the integration's options to add or edit more children. Enter the child name and optional birthday first, then select sources. Options are available in German and English. Generated task and notification content is German in this release.
 
 ## Profile configuration
 
@@ -96,7 +96,7 @@ The table is a guide, not a daily minimum. The school span includes breaks betwe
 
 The integration estimates homework duration using simple text rules, e.g. signatures 2 min, vocabulary 10 min, worksheets 15 min and essays 30 min. In mixed mode only the configured fraction (rounded up) is charged to the home allowance. It retains the highest observed daily charged estimate under the same homework policy so checking off homework does not automatically create extra study time. The old estimate is invalidated on the first successful plan after upgrading to v0.1.4 or changing the source, target or filter/model policy. An explicit manual reset replaces the stored estimate with the currently eligible remaining work, so it may free time already spent on homework; use it to correct overestimates. Newly observed completion without a reliable timestamp is charged on the observation day. These are estimates, not measured durations.
 
-Dated homework due by tomorrow is considered for planning. Evening summaries include only tasks due today or earlier, plus eligible undated work. For Schulmanager, a leading `[YYYY-MM-DD]` or `[DD.MM.YYYY]` date in the homework title is treated as a listing date, not a confirmed deadline. A structured school due date takes precedence. The oldest included date is today minus the configured age limit (inclusive); `0` includes only current work and tomorrow's actual deadlines. `all` removes the age limit but does not enable undated work. An exact personal homework ID marker can confirm completion or supply a unique due date for scheduling when neither a school due date nor an inferred deadline exists; it cannot bypass the school age or undated filter. Future listing dates without a due date are excluded. When no explicit deadline exists, the manager tries to infer the next matching subject lesson from the assignment/listing date; see the deadline rules below. If no recognized date or usable lesson is available, the existing undated policy applies. No homework is imported, modified or deleted by this integration.
+Dated homework due by tomorrow is considered for planning. Evening summaries include only tasks due today or earlier, plus eligible undated work. For Schulmanager, a leading `[YYYY-MM-DD]` or `[DD.MM.YYYY]` date in the homework title is treated as a listing date, not a confirmed deadline. A structured school due date takes precedence. The oldest included date is today minus the configured age limit (inclusive); `0` includes only current work and tomorrow's actual deadlines. `all` removes the age limit but does not enable undated work. An exact personal homework ID marker can confirm completion or supply a unique due date for scheduling when neither a school due date nor an inferred deadline exists; it cannot bypass the school age or undated filter. Future listing dates without a due date are excluded. When no explicit deadline exists, the manager tries to infer the next matching subject lesson from the assignment/listing date; see the deadline rules below. If no recognized date or usable lesson is available, the existing undated policy applies. Original school homework is never modified or deleted. Existing uniquely matched personal copies can receive inferred deadlines.
 
 Existing profiles with the former backlog option off use a seven-day limit and exclude undated work automatically. Profiles with the option explicitly on map to unlimited age and inclusion of undated homework until edited. Both options can be changed independently. Switching off deduction affects only the time charged against the learning budget; school-source validation and filtered evening summaries remain active when homework is done at home or mixed. This intentionally opts out of homework-based overload protection. School-only mode skips the homework source entirely. Old entries remain in the original and copied lists.
 
@@ -117,7 +117,7 @@ Feedback is stored locally for 90 days, including on removed profiles while the 
 
 ### Manual planning and source refresh
 
-Use **Developer tools → Actions → DODENA Learning Manager: Run learning plan now**, or press **Run learning plan now** on a child device or the **DODENA Learning Manager** family device. Direct user calls require administrator access; Home Assistant automations may call the actions as usual.
+Use **Developer tools → Actions → DODENA MATHEMARCH: Run learning plan now**, or press **Run learning plan now** on a child device or the **DODENA MATHEMARCH** family device. Direct user calls require administrator access; Home Assistant automations may call the actions as usual.
 
 ```yaml
 action: dodena_learning_manager.plan_now
@@ -154,7 +154,7 @@ Retained tasks from temporarily missing exams or unconfirmed previous-phase dele
 
 ## Grade book
 
-Open **Settings → Devices & services → DODENA Learning Manager → Configure → Manage grades**, select a child, then add, edit or delete grades, set a target, configure a subject's weighting or open the grade summary for a school year or half. The grade scale is 1–6, including decimal values (comma or period). The grade date cannot be in the future. Enter the exam title manually or leave it empty; a new classwork grade is linked to a unique same-day matching exam when available. Otherwise the grade is saved without a link. Other assessment types do not require a calendar entry.
+Open **Settings → Devices & services → DODENA MATHEMARCH → Configure → Manage grades**, select a child, then add, edit or delete grades, set a target, configure a subject's weighting or open the grade summary for a school year or half. The grade scale is 1–6, including decimal values (comma or period). The grade date cannot be in the future. Enter the exam title manually or leave it empty; a new classwork grade is linked to a unique same-day matching exam when available. Otherwise the grade is saved without a link. Other assessment types do not require a calendar entry.
 
 Default classwork weight is 2; tests, oral work, presentations, practical work and other grades default to 1. Set a per-subject/per-type weight, or override the weight on an individual grade. A weight of 0 resets a subject/type override; target 0 removes the target. Existing grades without an individual override use the current subject/type weight. Averages are weighted per subject; the overall mean gives each graded subject equal weight. These values are estimates, not official report-card grades.
 
@@ -203,7 +203,7 @@ The supplied DODENA icon and light/dark wordmarks are bundled in `brand/` at sta
 
 ## Scope
 
-Existing family-calendar synchronization and homework-copy automations can continue running alongside the Learning Manager. The optional built-in exam reminders replace a separate scheduled reminder automation; do not enable both. The manager owns preparation tasks, optional learner-feedback prompts and configured notifications and summaries. It does not write calendar events, sync homework completion back to school systems, measure actual learning duration, or create a custom dashboard card.
+Existing family-calendar synchronization and homework-copy automations can continue running alongside MATHEMARCH. The optional built-in exam reminders replace a separate scheduled reminder automation; do not enable both. The manager owns preparation tasks, optional learner-feedback prompts and configured notifications and summaries. It does not write calendar events or sync homework completion back to school systems. Measured learning time is imported from phase6 when configured.
 
 
 ## Notifications and summaries (v0.1.5)
@@ -314,7 +314,7 @@ Use `set_journal_retention` (`child`, `days`, 30–1095; default 730 days) for t
 
 ### Homework deadlines
 
-Explicit school deadlines are authoritative. For homework without one, WebUntis `date_assigned` and `subject`, or the dated Schulmanager homework title and subject, provide an anchor for the next matching timed lesson. Known subject aliases are matched exactly, not by arbitrary substrings; cancellations and all-day events are excluded. Because the assignment date has no reliable time, lessons on the assignment day are excluded. The lookup covers available timetable events from up to 45 days in the past through 28 days ahead. A source may supply less history or fewer future events. An already past inferred deadline is frozen, not rolled to each new lesson; a covered future deadline can be revised if the class changes. When the relevant calendar history, assignment date, or subject is missing, the established undated/listing-date rules apply rather than reviving old work. Inferred dates are local planning metadata; original homework and externally copied To-do items are not edited. The age and planning horizon use inferred dates where available; the charged daily estimate still uses its existing high-water protection. The homework effort sensor and manual planning response expose inferred deadline dates and counts (source records, not necessarily today's included tasks).
+Explicit school deadlines are authoritative. For homework without one, WebUntis `date_assigned` and `subject`, or the dated Schulmanager homework title and subject, provide an anchor for the next matching timed lesson. Known subject aliases are matched exactly, not by arbitrary substrings; cancellations and all-day events are excluded. Because the assignment date has no reliable time, lessons on the assignment day are excluded. The lookup covers available timetable events from up to 45 days in the past through 28 days ahead. A source may supply less history or fewer future events. An already past inferred deadline is frozen, not rolled to each new lesson; a covered future deadline can be revised if the class changes. When the relevant calendar history, assignment date, or subject is missing, the established undated/listing-date rules apply rather than reviving old work. Inferred dates are planning metadata and may also be written to a uniquely matched open personal homework copy (see below). Original homework and explicit deadlines are protected. The age and planning horizon use inferred dates where available; the charged daily estimate still uses its existing high-water protection. The homework effort sensor and manual planning response expose inferred deadline dates and counts (source records, not necessarily today's included tasks).
 
 ### Parallel preparation
 
@@ -325,3 +325,77 @@ The planning reason `other_exam_priority` and `deferred_days` distinguish compet
 ### Clean To-do descriptions
 
 Confirmed managed tasks with retained ownership records are migrated during normal observation/planning. Only the marker line is removed; the visible study description, task UID and completion status are preserved. New tasks use a temporary marker for unambiguous creation recovery and remove it after confirmation. A timeout does not trigger a second creation. Older entries without retained ownership records are not modified; entries without a confirmable due date or with conflicting evidence may keep their marker. If a confirmed entry is externally edited so its content no longer matches the durable signature, the integration stops reconciliation rather than risk updating/deleting a foreign item. Do not manually change managed descriptions, titles or dates; check them off normally. Back up the integration store and To-do lists before upgrading. An older version expects visible markers, so a rollback requires restoring matching pre-upgrade data rather than simply installing the old code.
+
+
+## MATHEMARCH sidebar and connected learning
+
+### Sidebar
+
+Open **MATHEMARCH** in the Home Assistant sidebar (path `/dodena_mathemarch`).
+The panel contains a family overview, daily plan, searchable learning journal by
+subject and exam, exam progress with target/actual history, and weekly screen time.
+Administrators see all profiles, can manage journal topics, delete manual entries,
+and explicitly link individual phase6 activities to an exam and topic. A learner
+can see only their own profile and register their own learning activities. In
+**Options → Sidebar access**, assign the learner's HA user ID, or use an existing
+verified Mobile App user binding. An unassigned or ambiguously assigned
+non-administrator is denied access. This panel does not change Home Assistant's
+global permissions for other entities, dashboards or To-do lists.
+
+### Homework copy deadlines
+
+When no explicit school deadline exists, use the next matching timetable lesson
+after the assignment date. The school source's date is authoritative.
+An external automation may continue creating homework copies. MATHEMARCH can
+set the missing due date of an existing open personal copy with an exact
+`[Untis:ID]`, `Untis-ID: ID` or `[Schulmanager:UID]` marker on its own
+description line. Copies with an existing date, conflicting markers, multiple
+matches, completion, or managed preparation-task ownership are not changed.
+A future inferred date can be revised only when MATHEMARCH previously set and
+confirmed that exact date and the copy identity and content still match.
+If a service call has an uncertain outcome, the proposed date is retained for
+read-back rather than blindly rewriting it. No copy is created by MATHEMARCH.
+
+### DODENA phase6
+
+Install or update the separate DODENA phase6 integration to **v0.1.4 or newer**
+with local learning snapshot schema 1. Configure the phase6 account there,
+then select **Options → phase6** and assign each child individually to their
+phase6 profile. Optionally map each vocabulary collection to a school subject.
+MATHEMARCH reads the cached local snapshot; no second login is needed.
+Cumulative activity for a collection/day is updated in place, preserving
+actual seconds and card counts. Missing dates do not establish inactivity.
+Regular phase6 recommendations fit within the remaining daily learning guide
+after exam assignments, without extra work on rest days or relief replans.
+Recommendations appear in the sidebar and applicable summaries, not as duplicate
+personal To-do items. Actual phase6 time is counted in the daily budget; do not
+repeat that work as a manual journal entry. Exam/topic association requires an
+explicit administrator selection. Vocabulary activity is not a mastery score.
+
+Four optional sensors (disabled by default) expose today's imported phase6 time,
+planned cards, previous-week phase6 completion, and confirmed weekly screen time.
+
+### Free screen time / Family Link
+
+Optional, disabled by default. In **Options → Screen time**, choose seven distinct
+minute-based writable `number.*` entities for the child's Monday–Sunday
+Family Link limits, enter the normal minutes per day, confirm the unit, and set
+minimum/maximum minutes (multiples of five). Disable any other automation
+writing the same entities first. On Monday from 05:00 local time, the rule uses
+only that child's complete phase6 previous Monday–Sunday result:
+
+`daily limit = clamp(round_half_up(base minutes × weekly percent / 100 to 5 minutes), minimum, maximum)`
+
+For example, 90 minutes at 65% becomes 60 minutes. Missing/incomplete results,
+unavailable targets, incompatible units/steps, or shared targets prevent new
+writes. An attempted value is stored before calling `number.set_value`; the
+same target is not blindly overwritten after an ambiguous response. Confirmation
+may be observed later. Seven distinct remote calls cannot be atomic; inspect
+the sidebar for individual confirmation status. A missed Monday does not
+cause a later surprise adjustment. No phase6 data is sent to Family Link;
+only the calculated minute value is written.
+
+The visible integration name is DODENA MATHEMARCH. Keep the existing technical
+domain `dodena_learning_manager` and repository path when updating an
+existing installation so its configured profiles, entities, services and
+local journal remain associated.

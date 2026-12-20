@@ -9,6 +9,9 @@ from .models import exam_events, source_stage, text, digest
 from .providers.ha import HomeAssistantProvider
 from .providers.homework import HomeworkPolicy, assess_homework, accounted_effort
 from .providers.homework_due import infer_deadlines
+from .providers.homework_copy import sync_copy_deadlines
+from .providers.phase6 import refresh as refresh_phase6, reconcile_effort as reconcile_phase6_effort, plan_remaining as plan_phase6, planned_lines as phase6_lines, binding as phase6_binding
+from .providers.screen_time import apply_week as apply_screen_time
 from .planning.fairness import order, record_deferrals
 from .planning.budget import school_day
 from .planning.pedagogy import day_plan, allocate_needs, level_for, LEVEL_HINTS, needs_homework_source, home_fraction
@@ -58,7 +61,7 @@ class LearningManager:
         self.unsubs.append(self.hass.bus.async_listen(EVENT, self.feedback.on_event))
         self.unsubs.append(async_track_time_interval(self.hass,self.tick,timedelta(minutes=5)))
         cfg = settings(self.config)
-        times = {(6,30), *(tuple(map(int,cfg[k].split(":"))) for k in ("reminder_time","evening_time"))}
+        times = {(5,0), (6,30), *(tuple(map(int,cfg[k].split(":"))) for k in ("reminder_time","evening_time"))}
         for hour,minute in sorted(times):
             self.unsubs.append(async_track_time_change(self.hass,self.tick,hour=hour,minute=minute,second=0))
         self.hass.async_create_task(self.tick(dt_util.now()))
@@ -85,6 +88,16 @@ class LearningManager:
             for profile in self.config["children"]:
                 if self.stopping:
                     return
+                if phase6_binding(profile):
+                    try:
+                        changed = await refresh_phase6(self,profile,now)
+                        await apply_screen_time(self,profile,now)
+                        state = self.store.child(profile)
+                        if (changed and state.get("morning") == now.date().isoformat()
+                                and time(6,30) <= now.time() < time(18,30)):
+                            await run_plan(self,profile,now,"feedback",allow_new=False)
+                    except Exception as exc:
+                        _LOGGER.warning("Optional phase6 synchronization interrupted (%s)", type(exc).__name__)
                 try:
                     items = await self.feedback.poll(profile, now)
                     await refresh_progress(self,profile,now,items)
@@ -181,6 +194,7 @@ class LearningManager:
             state["homework_deadlines"] = deadline_cache
         sync = TaskSync(self.api,self.store,self.entry.entry_id,profile)
         await sync.observe(items,today)
+        copied_deadlines = await sync_copy_deadlines(self.api,self.store,profile,source,inferred,today,tz)
         await self.cleanup_old_targets(profile, sync)
         if sync.state.get("spent_day") != iso:
             sync.state.update(spent_day=iso, spent_sessions={})
@@ -188,6 +202,7 @@ class LearningManager:
         spent_sessions.update({key: r["minutes"] for key, r in sync.records.items()
                                if r.get("completed_on") == iso})
         reconcile_manual_effort(spent_sessions, sync.state, today)
+        reconcile_phase6_effort(spent_sessions, sync.state, today)
         spent = sum(spent_sessions.values())
         await self.store.save()
         active = active_exams(exams,today)
@@ -374,12 +389,15 @@ class LearningManager:
             fields["level"] = level
             fields["scope"] = digest(exam.study_subject,exam.details)
             await sync.upsert(key,fields,today)
+        phase6_plan = plan_phase6(profile,sync.state,today,
+                                 0 if day.rest or uncertain else max(0,regular-sum(allocations.values())),
+                                 max(0,slots-len(allocations)),day.session_cap,allow_new and not relief)
         live_exam_ids = {r["exam"] for r in sync.records.values() if not r.get("completed_on")}
         sync.state["missing"] = {k:v for k,v in missing.items() if k in live_exam_ids}
         history = sync.state.setdefault("learning_days",{})
         open_today = any(not r.get("completed_on") and not r.get("dismissed") and r["due"] <= iso
                          for k,r in sync.scoped_records().items() if k not in tombstones)
-        history[iso] = bool(spent or allocations or open_today)
+        history[iso] = bool(spent or allocations or open_today or phase6_plan)
         recent = (today-timedelta(days=14)).isoformat()
         sync.state["learning_days"] = {k:v for k,v in history.items() if k >= recent}
         overload = effort+spent+reserved > ceiling
@@ -430,8 +448,11 @@ class LearningManager:
                 "available_minutes": available, "upcoming_exams": len(active),
                 "allocated_minutes": sum(allocations.values()),
                 "homework_counts": homework.counts,
+                "homework_items": [{"title":h.title,"due":h.due.isoformat() if h.due else None,"minutes":h.minutes} for h in homework.items],
                 "homework_current_minutes": homework.minutes,
                 "homework_inferred_due_count": len(inferred),
+                "homework_copy_due_updates": copied_deadlines,
+                "phase6_plan": phase6_plan,
                 "homework_inferred_due_dates": sorted({d.isoformat() for d in inferred.values()}),
                 "homework_deducted": policy.deduct and needs_homework_source(profile),
                 "homework_max_age": policy.max_age,
@@ -480,6 +501,7 @@ class LearningManager:
         sync.state["homework_deadlines"] = cache
         await self.store.save()
         lines.extend("Hausaufgabe: "+h.title for h in homework.items)
+        lines.extend(phase6_lines(profile,sync.state,today))
         return (lines,completed) if with_completion else lines
 
     def receipt_key(self,date_key,scope,target):

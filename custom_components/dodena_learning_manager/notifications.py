@@ -8,6 +8,7 @@ from .feedback.history import latest_for, workload_factor
 from .planning.phases import phase, PHASES
 from .providers.companion import conflicts, same_target
 from .task_sync import TaskSync
+from .providers.phase6 import planned_lines as phase6_lines
 
 _LOGGER = logging.getLogger(__name__)
 DEFAULTS = {
@@ -86,6 +87,7 @@ async def study_lines(manager, profile, now):
         item = sync.find(items, key)
         if item and item["status"] == "needs_action" and str(item.get("due") or record["due"])[:10] <= today:
             result.append(item["summary"][:240])
+    result.extend(phase6_lines(profile,sync.state,now.date()))
     return result
 
 

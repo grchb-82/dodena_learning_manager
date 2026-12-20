@@ -1,5 +1,5 @@
 {
-  "title": "DODENA Learning Manager",
+  "title": "DODENA MATHEMARCH",
   "config": {
     "step": {
       "user": {
@@ -115,7 +115,10 @@
           "remove": "Remove child",
           "parents": "Parent devices",
           "grades": "Manage grades",
-          "notifications": "Notifications and summaries"
+          "notifications": "Notifications and summaries",
+          "phase6": "phase6 connection",
+          "screen_time": "Family Link – screen time",
+          "panel_access": "Sidebar access"
         }
       },
       "add": {
@@ -326,6 +329,69 @@
           "evening_time": "Evening summary time (HH:MM)",
           "positive_summary": "Send a positive summary after completed learning work"
         }
+      },
+      "phase6": {
+        "title": "phase6 connection",
+        "data": {
+          "child_id": "Child"
+        }
+      },
+      "screen_time": {
+        "title": "Screen time",
+        "data": {
+          "child_id": "Child"
+        }
+      },
+      "panel_access": {
+        "title": "Sidebar access",
+        "data": {
+          "child_id": "Child"
+        }
+      },
+      "phase6_profile": {
+        "title": "phase6 account and learner",
+        "description": "Select the matching phase6 profile. Empty disables the connection.",
+        "data": {
+          "source": "phase6 profile"
+        }
+      },
+      "phase6_subject": {
+        "title": "Map school subject",
+        "description": "Collection: {collection}. Empty records general learning time only.",
+        "data": {
+          "subject": "School subject (optional)"
+        }
+      },
+      "screen_time_limits": {
+        "title": "Weekly limits",
+        "description": "Optional: base time × individual weekly phase6 completion, rounded to 5 minutes. Disable other automations writing the same entities.",
+        "data": {
+          "enabled": "Apply automatically on Monday at 05:00",
+          "confirm_minutes": "I confirm all selected entities use minutes",
+          "minimum": "Minimum (minutes, multiples of 5)",
+          "maximum": "Maximum (minutes, multiples of 5)",
+          "target_monday": "Monday: Family Link entity",
+          "base_monday": "Monday: base minutes",
+          "target_tuesday": "Tuesday: Family Link entity",
+          "base_tuesday": "Tuesday: base minutes",
+          "target_wednesday": "Wednesday: Family Link entity",
+          "base_wednesday": "Wednesday: base minutes",
+          "target_thursday": "Thursday: Family Link entity",
+          "base_thursday": "Thursday: base minutes",
+          "target_friday": "Friday: Family Link entity",
+          "base_friday": "Friday: base minutes",
+          "target_saturday": "Saturday: Family Link entity",
+          "base_saturday": "Saturday: base minutes",
+          "target_sunday": "Sunday: Family Link entity",
+          "base_sunday": "Sunday: base minutes"
+        }
+      },
+      "panel_user": {
+        "title": "Child Home Assistant user",
+        "description": "Non-admin user ID; empty uses only a uniquely verified Companion binding.",
+        "data": {
+          "user_id": "HA user ID"
+        }
       }
     },
     "error": {
@@ -342,7 +408,11 @@
       "invalid_subject_levels": "Enter unique subject=G/M/E assignments separated by semicolons or newlines.",
       "invalid_feedback_notify": "Feedback requires a unique, available Mobile App device in the notification recipient field. The device must not be shared with another child or parent.",
       "invalid_feedback_user": "Expected a 32-character hexadecimal Home Assistant user ID.",
-      "invalid_notification_schedule": "Enter valid times between 16:00 and 20:30 and reminder days from 1 to 21."
+      "invalid_notification_schedule": "Enter valid times between 16:00 and 20:30 and reminder days from 1 to 21.",
+      "invalid_phase6_source": "phase6 profile unavailable or already assigned.",
+      "invalid_subject": "Invalid school subject.",
+      "invalid_screen_time": "A phase6 binding, seven distinct minute entities and valid limits are required.",
+      "invalid_panel_user": "Invalid or non-unique non-admin user ID."
     },
     "abort": {
       "single_instance_allowed": "Only one family entry is allowed.",
@@ -537,6 +607,18 @@
       },
       "journal_closed_goals": {
         "name": "Closed preparation goals"
+      },
+      "phase6_minutes_today": {
+        "name": "phase6 study time today"
+      },
+      "phase6_cards_planned": {
+        "name": "phase6 planned cards"
+      },
+      "phase6_weekly_progress": {
+        "name": "phase6 weekly progress"
+      },
+      "screen_time_weekly": {
+        "name": "Confirmed Family Link weekly limit"
       }
     },
     "button": {

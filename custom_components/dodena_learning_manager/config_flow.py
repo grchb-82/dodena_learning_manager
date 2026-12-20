@@ -10,6 +10,7 @@ from .const import DOMAIN, AGE_BANDS, REQUIRED_TODO_FEATURES
 from .notifications import DEFAULTS, settings, validated
 from .planning.budget import age_band
 from .grades.flow import GradeOptionsMixin
+from .external_options import ExternalOptionsMixin
 from .providers.homework import AGE_LIMITS, HomeworkPolicy
 from .providers.companion import conflicts, feedback_route, migrate_profile
 from .planning.pedagogy import (SCHOOL_MODELS, HOMEWORK_MODELS, SCHOOL_TYPES, LEVELS,
@@ -235,7 +236,7 @@ class FamilyFlow(config_entries.ConfigFlow,domain=DOMAIN):
             error=validate_profile(self.hass,self._provider,data,[],self._parents)
             if not error:
                 profile={**data,"id":uuid4().hex,"provider":self._provider}
-                return self.async_create_entry(title="DODENA Learning Manager",data={"parents":self._parents,"children":[profile]})
+                return self.async_create_entry(title="DODENA MATHEMARCH",data={"parents":self._parents,"children":[profile]})
             errors["base"]=error
         return self.async_show_form(step_id="child",data_schema=profile_schema(self.hass,self._provider,user_input or {},self._identity),errors=errors,description_placeholders=budget_preview(self._identity,user_input or {}))
 
@@ -244,11 +245,11 @@ class FamilyFlow(config_entries.ConfigFlow,domain=DOMAIN):
         return FamilyOptions()
 
 
-class FamilyOptions(GradeOptionsMixin, config_entries.OptionsFlow):
+class FamilyOptions(GradeOptionsMixin, ExternalOptionsMixin, config_entries.OptionsFlow):
     async def async_step_init(self,user_input=None):
         data=self.config_entry.options or self.config_entry.data
         self._data={**data,"parents":list(data["parents"]),"children":[dict(p) for p in data["children"]]}
-        return self.async_show_menu(step_id="init",menu_options=["add","edit","remove","parents","grades","notifications"])
+        return self.async_show_menu(step_id="init",menu_options=["add","edit","remove","parents","grades","notifications","phase6","screen_time","panel_access"])
 
     async def async_step_add(self,user_input=None):
         self._old={}
@@ -290,7 +291,8 @@ class FamilyOptions(GradeOptionsMixin, config_entries.OptionsFlow):
             data = complete_profile(user_input, self._identity)
             error=validate_profile(self.hass,self._provider,data,others,self._data["parents"])
             if not error:
-                profile={**data,"id":self._old.get("id",uuid4().hex),"provider":self._provider}
+                profile={**{k:self._old[k] for k in ("phase6","screen_time","panel_user") if k in self._old},
+                         **data,"id":self._old.get("id",uuid4().hex),"provider":self._provider}
                 self._data["children"]=others+[profile]
                 return self.async_create_entry(title="",data=self._data)
             errors["base"]=error

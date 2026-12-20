@@ -1,4 +1,5 @@
-"""DODENA Learning Manager integration lifecycle."""
+"""DODENA MATHEMARCH integration lifecycle."""
+import logging
 from homeassistant.exceptions import ConfigEntryNotReady
 from .storage import LearningStore
 from .coordinator import LearningManager
@@ -8,6 +9,7 @@ from .providers.companion import migrate_profile
 from .journal.actions import register as register_journal, unregister as unregister_journal
 
 PLATFORMS = ["sensor", "button"]
+_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(hass,entry):
@@ -25,12 +27,19 @@ async def async_setup_entry(hass,entry):
         hass.config_entries.async_update_entry(entry, **({"options": updated} if entry.options else {"data": updated}))
     manager=LearningManager(hass,entry,store)
     entry.runtime_data=manager
+    if getattr(entry,"title",None) == "DODENA Learning Manager":
+        hass.config_entries.async_update_entry(entry,title="DODENA MATHEMARCH")
     entry.async_on_unload(entry.add_update_listener(_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     register(hass, manager)
     register_manual(hass, manager)
     register_journal(hass, manager)
     manager.start()
+    try:
+        from .panel import register as register_panel
+        await register_panel(hass,manager)
+    except Exception as exc:
+        _LOGGER.warning("MATHEMARCH sidebar unavailable (%s)",type(exc).__name__)
     return True
 
 
@@ -45,6 +54,11 @@ async def async_unload_entry(hass,entry):
     unregister_manual(hass)
     unregister_journal(hass)
     unregister(hass)
+    try:
+        from .panel import unregister as unregister_panel
+        unregister_panel(hass,entry.runtime_data)
+    except Exception as exc:
+        _LOGGER.warning("MATHEMARCH sidebar cleanup interrupted (%s)",type(exc).__name__)
     await entry.runtime_data.stop()
     return True
 

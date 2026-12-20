@@ -21,11 +21,11 @@ class PlanButton(ButtonEntity):
         self.manager = manager
         self.profile = profile
         scope = profile["id"] if profile else "family"
-        name = profile["name"] if profile else "DODENA Learning Manager"
+        name = profile["name"] if profile else "DODENA MATHEMARCH"
         device_id = f"{manager.entry.entry_id}_{scope}"
         self._attr_unique_id = f"{device_id}_plan_now"
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_id)}, name=name,
-                                            manufacturer="DODENA", model="Learning Manager", sw_version=VERSION)
+                                            manufacturer="DODENA", model="MATHEMARCH", sw_version=VERSION)
 
     @property
     def available(self):

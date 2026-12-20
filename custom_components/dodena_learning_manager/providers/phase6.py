@@ -1,0 +1,272 @@
+"""Optional phase6 snapshot import, daily reconciliation and bounded study planning."""
+from copy import deepcopy
+from datetime import date, timedelta
+from importlib import import_module
+from math import ceil, isfinite
+from statistics import median
+from ..models import digest, text
+from ..journal.core import data_for, RETENTION_DAYS
+from ..grades.book import subject_key
+
+DOMAIN = 'dodena_phase6'
+
+
+def binding(profile):
+    value = profile.get('phase6')
+    return value if isinstance(value, dict) and value.get('entry_id') and value.get('learner_id') else None
+
+
+def identity(config):
+    return digest(config['entry_id'],config['learner_id'])
+
+
+def current_state(profile,state,today):
+    """Do not reuse another binding's cached plan or weekly result after edits."""
+    config = binding(profile)
+    info = state.get('phase6',{})
+    return info if (config and info.get('binding') == identity(config)
+                    and info.get('date') == today.isoformat()) else {}
+
+
+async def read_snapshot(hass, entry_id):
+    """Use the optional versioned local API, never log in or poll phase6 directly."""
+    try:
+        entry = hass.config_entries.async_get_entry(entry_id)
+        if entry is None or entry.domain != DOMAIN:
+            return None
+        module = await hass.async_add_executor_job(import_module, 'custom_components.dodena_phase6.learning_api')
+        data = module.async_get_learning_snapshot(hass, entry_id)
+        if (isinstance(data, dict) and data.get('schema_version') == 1
+                and data.get('entry_id') == entry_id and isinstance(data.get('learners'), list)):
+            return data
+    except Exception:
+        pass
+    return None
+
+
+async def choices(hass):
+    """Discover accounts and children using opaque identifiers, never names as keys."""
+    result = []
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        snapshot = await read_snapshot(hass, entry.entry_id)
+        if snapshot:
+            for row in snapshot['learners']:
+                if isinstance(row, dict) and valid_id(row.get('learner_id')):
+                    result.append((entry.entry_id, row))
+    return result
+
+
+def valid_id(value):
+    return isinstance(value, str) and 0 < len(value) <= 256 and not any(ord(c) < 32 for c in value)
+
+
+def number(value, limit=1_000_000):
+    if type(value) is not int or not 0 <= value <= limit:
+        raise ValueError('Invalid phase6 count')
+    return value
+
+
+def collection_key(collection_id, owner_id):
+    return digest(collection_id, owner_id)
+
+
+def collection_subject(config, book):
+    return text(config.get('subjects', {}).get(collection_key(book['collection_id'], book['owner_id']), ''))[:80]
+
+
+def parse_day(row, today):
+    when = date.fromisoformat(row['date'])
+    if when > today:
+        raise ValueError('Future phase6 activity')
+    values = {k:number(row[k], 86400 if k == 'learning_seconds' else 1_000_000)
+              for k in ('due_cards','open_cards','regular_cards','test_cards','new_cards','learning_seconds','target_cards','credited_cards')}
+    if values['credited_cards'] > min(values['regular_cards'], values['target_cards']):
+        raise ValueError('Invalid credited reviews')
+    return when, values
+
+
+def weekly_result(snapshot, learner, today):
+    start = today - timedelta(days=today.weekday()+7)
+    end = start + timedelta(days=6)
+    week = learner.get('previous_week')
+    if (snapshot.get('week_start') != start.isoformat() or snapshot.get('week_end') != end.isoformat()
+            or not isinstance(week, dict) or week.get('coverage_complete') is not True):
+        return None
+    try:
+        target = number(week['target_cards'], 100_000_000)
+        credited = number(week['credited_cards'], target)
+        percent = week['percent']
+        if not target or type(percent) not in (int,float) or not isfinite(percent) or percent != round(100*credited/target,1):
+            return None
+    except (ValueError, KeyError, TypeError):
+        return None
+    return {'week_start':start.isoformat(), 'week_end':end.isoformat(), 'percent':percent,
+            'target_cards':target, 'credited_cards':credited}
+
+
+def import_snapshot(profile, state, snapshot, today):
+    """Validate all selected rows before committing a detached, cumulative import."""
+    config = binding(profile)
+    if (not config or not isinstance(snapshot,dict) or snapshot.get('date') != today.isoformat()
+            or snapshot.get('schema_version') != 1 or snapshot.get('entry_id') != config['entry_id'] or not isinstance(snapshot.get('learners'),list)):
+        return None
+    matches = [r for r in snapshot['learners'] if isinstance(r,dict) and r.get('learner_id') == config['learner_id']]
+    if len(matches) != 1:
+        return None
+    learner = matches[0]
+    journal = data_for(state)
+    cutoff = today-timedelta(days=journal.get('retention_days',RETENTION_DAYS))
+    updates, recommendations, seen = {}, [], set()
+    covered_today = 0
+    try:
+        books = learner['collections']
+        if not isinstance(books,list):
+            raise ValueError('Invalid collections')
+        for book in books:
+            cid, oid = book['collection_id'], book['owner_id']
+            if not valid_id(cid) or not valid_id(oid) or (cid,oid) in seen:
+                raise ValueError('Invalid collection identity')
+            seen.add((cid,oid))
+            name = text(book['name'])[:160]
+            subject = collection_subject(config,book)
+            if not name:
+                raise ValueError('Invalid collection name')
+            rows = {}
+            for raw in book['activity']:
+                when, row = parse_day(raw,today)
+                if when in rows and row != rows[when]:
+                    raise ValueError('Conflicting phase6 day')
+                rows[when] = row
+            for when,row in rows.items():
+                if when < cutoff:
+                    continue
+                key = 'phase6_'+digest(config['learner_id'],cid,oid,when.isoformat())
+                old = journal['activities'].get(key)
+                practiced = bool(row['learning_seconds'] or row['regular_cards'] or row['test_cards'] or row['new_cards'])
+                if not practiced and not old:
+                    continue
+                # Explicit exam/topic links survive subsequent cumulative updates;
+                # a changed subject mapping invalidates an incompatible link.
+                same_subject = old and old.get('subject') == (subject or 'Vokabeln')
+                linked = same_subject and old.get('exam') and practiced
+                updates[key] = {'source':'phase6','status':'completed' if practiced else 'reopened',
+                    'exam':old.get('exam') if linked else None, 'scope':old.get('scope') if linked else None,
+                    'exam_day':old.get('exam_day') if linked else None,'completed_on':when.isoformat(),
+                    'completed_at':None,'phase':3,'method':'retrieval','goal':old.get('goal') if linked else None,
+                    'subject':subject or 'Vokabeln','title':name,'minutes':round(row['learning_seconds']/60,2),
+                    'actual_minutes':round(row['learning_seconds']/60,2),'estimated_minutes':None,
+                    'actual_seconds':row['learning_seconds'],'regular_cards':row['regular_cards'],
+                    'test_cards':row['test_cards'],'new_cards':row['new_cards'],
+                    'phase6_collection':collection_key(cid,oid),'phase6_learner':config['learner_id'],
+                    'target_cards':row['target_cards'],'credited_cards':row['credited_cards'],
+                    'mapped_subject':bool(subject)}
+            current = rows.get(today)
+            if current is not None:
+                covered_today += 1
+            recommendation = book.get('recommended_today')
+            if current is not None and recommendation is not None:
+                remaining = min(number(recommendation),current['open_cards'],max(0,current['target_cards']-current['credited_cards']))
+                ratios = [r['learning_seconds']/sum(r[k] for k in ('regular_cards','test_cards','new_cards'))
+                          for d,r in rows.items() if today-timedelta(days=14) <= d < today and r['learning_seconds'] > 0
+                          and sum(r[k] for k in ('regular_cards','test_cards','new_cards')) > 0]
+                seconds = max(5,min(120,ceil(median(ratios)))) if ratios else 20
+                recommendations.append({'collection':collection_key(cid,oid),'title':name,'subject':subject,
+                                        'remaining_cards':remaining,'seconds_per_card':seconds})
+    except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
+        return None
+    journal['activities'].update(updates)
+    previous = state.get('phase6',{})
+    plan = previous.get('plan',[]) if previous.get('date') == today.isoformat() and previous.get('binding') == identity(config) else []
+    # Clamp already offered cards to the fresh remaining counts; polling does
+    # not assign more work or move unused workload to other subjects.
+    by_book = {r['collection']:r for r in recommendations}
+    refreshed = []
+    for row in plan:
+        book = by_book.get(row['collection'])
+        if book:
+            cards = min(row['cards'],book['remaining_cards'])
+            if cards:
+                refreshed.append({**row,'cards':cards,'estimated_seconds':cards*book['seconds_per_card']})
+    plan = refreshed
+    return {'status':'available','date':today.isoformat(),'observed_at':snapshot.get('observed_at'),
+            'binding':identity(config),
+            'today_coverage_complete':bool(books) and covered_today == len(books),
+            'weekly':weekly_result(snapshot,learner,today) if books else None,'recommendations':recommendations,'plan':plan}
+
+
+async def refresh(manager, profile, now):
+    config = binding(profile)
+    if not config:
+        return False
+    state = manager.store.child(profile)
+    before_effort = {}
+    reconcile_effort(before_effort,state,now.date())
+    before = deepcopy(state.get('journal'))
+    snapshot = await read_snapshot(manager.hass,config['entry_id'])
+    result = import_snapshot(profile,state,snapshot,now.date())
+    if result is None:
+        result = {'status':'unavailable','binding':identity(config), 'date':now.date().isoformat(), 'weekly':None,'recommendations':[],'plan':[]}
+    if result != state.get('phase6') or before != state.get('journal'):
+        state['phase6'] = result
+        await manager.store.save()
+    after_effort = {}
+    reconcile_effort(after_effort,state,now.date())
+    return before_effort != after_effort
+
+
+def reconcile_effort(spent_sessions, state, today):
+    """Count one aggregated phase6 daily duration, not one session per book/read."""
+    seconds = sum(r.get('actual_seconds',0) for r in state.get('journal',{}).get('activities',{}).values()
+                  if r.get('source') == 'phase6' and r.get('status') == 'completed' and r.get('completed_on') == today.isoformat())
+    spent_sessions.pop('phase6_daily',None)
+    if seconds:
+        spent_sessions['phase6_daily'] = ceil(seconds/60)
+
+
+def plan_remaining(profile,state,today,minutes,slots,session_cap,allow_new):
+    """Offer regular phase6 work only after exam allocations, inside the guide."""
+    info = current_state(profile,state,today)
+    if info.get('status') != 'available':
+        return []
+    if not allow_new:
+        # A feedback replan may reduce/clear work but never create replacement work.
+        previous = {r['collection']:r['cards'] for r in info.get('plan',[])}
+    else:
+        previous = None
+    budget_seconds = max(0,min(minutes,session_cap))*60 if slots else 0
+    rows = []
+    for row in info.get('recommendations',[]):
+        count = row['remaining_cards']
+        if previous is not None:
+            count = min(count,previous.get(row['collection'],0))
+        cards = min(count,budget_seconds//row['seconds_per_card'])
+        if cards:
+            estimate = cards*row['seconds_per_card']
+            budget_seconds -= estimate
+            rows.append({'collection':row['collection'],'title':row['title'],'subject':row['subject'],
+                         'cards':cards,'estimated_seconds':estimate})
+    info['plan'] = rows
+    return rows
+
+
+def planned_lines(profile,state,today):
+    info = current_state(profile,state,today)
+    if info.get('status') != 'available':
+        return []
+    return [f"phase6: {r['title']} – {r['cards']} Vokabeln wiederholen" for r in info.get('plan',[]) if r['cards']]
+
+
+def link_activity(journal,activity_id,exam_id,topic):
+    """Require explicit subject-compatible exam and topic confirmation by a parent."""
+    row = journal['activities'][activity_id]
+    if row.get('source') != 'phase6' or row.get('status') != 'completed':
+        raise ValueError('Not a phase6 activity')
+    if not exam_id:
+        row.update(exam=None,scope=None,exam_day=None,goal=None)
+        return
+    exam = journal['exams'][exam_id]
+    if (not row.get('mapped_subject') or subject_key(row['subject']) != subject_key(exam['subject'])
+            or row['completed_on'] >= exam['exam_date'] or (topic and topic not in exam['topics'])
+            or (exam['topics'] and not topic)):
+        raise ValueError('Incompatible exam or topic')
+    row.update(exam=exam['exam_key'],scope=exam['scope'],exam_day=exam['exam_date'],goal=topic or None)

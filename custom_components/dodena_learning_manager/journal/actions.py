@@ -10,7 +10,7 @@ from homeassistant.util import dt as dt_util
 from ..const import DOMAIN
 from ..grades.book import subject_key, match_subject
 from ..diagnostics import run_plan
-from ..providers.companion import response_user
+from ..access import learner_profiles
 from .core import data_for, sync_records, snapshot, totals, RETENTION_DAYS
 from .statistics import grade_for, comparisons
 
@@ -220,12 +220,7 @@ async def execute(manager, action, data, *, learner_user=None):
 def own_profile(manager, child, user_id):
     if not user_id:
         raise ServiceValidationError('Authenticated learner required')
-    bindings=[]
-    for profile in manager.config['children']:
-        route=manager.feedback.route(profile)
-        # The real registered user must agree with any explicit override.
-        if route and route.user and response_user(profile,route)==route.user==user_id:
-            bindings.append(profile)
+    bindings=learner_profiles(manager,user_id)
     if len(bindings)!=1 or child not in (bindings[0]['id'],bindings[0]['name']):
         raise ServiceValidationError('No unique learner authorization')
     return bindings[0]

@@ -11,6 +11,7 @@ from .models import digest
 import json
 from .grades.book import new_book, summary
 from .journal.core import totals
+from .providers.phase6 import binding as phase6_binding, current_state as phase6_state
 
 SCAN_INTERVAL = timedelta(minutes=1)
 
@@ -19,7 +20,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     manager = entry.runtime_data
     async_add_entities([entity for profile in manager.config["children"]
                         for entity in (BudgetSensor(manager, profile), GradeSensor(manager, profile),
-                                       *diagnostic_entities(manager, profile), *journal_entities(manager,profile))] + [FamilyNotificationSensor(manager)], True)
+                                       *diagnostic_entities(manager, profile), *journal_entities(manager,profile), *phase6_entities(manager,profile))] + [FamilyNotificationSensor(manager)], True)
 
 
 class ChildSensor(SensorEntity):
@@ -31,7 +32,7 @@ class ChildSensor(SensorEntity):
         self._attr_translation_key = key
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, f"{manager.entry.entry_id}_{profile['id']}")},
                                             name=profile["name"], manufacturer="DODENA",
-                                            model="Learning Manager", sw_version=VERSION)
+                                            model="MATHEMARCH", sw_version=VERSION)
 
     def child_state(self):
         return self.manager.store.data["children"].get(self.profile["id"], {})
@@ -167,7 +168,8 @@ class PlanningSensor(ChildSensor):
                                                 "snapshot":True}
             if key == "homework_effort":
                 self._attr_extra_state_attributes.update(inferred_due_count=result.get("homework_inferred_due_count"),
-                                                        inferred_due_dates=result.get("homework_inferred_due_dates", []))
+                                                        inferred_due_dates=result.get("homework_inferred_due_dates", []),
+                                                        copy_due_updates=result.get("homework_copy_due_updates"))
         elif key in PREPARATION_KEYS:
             self.update_preparation(diag,now,key)
         elif key == "last_notification":
@@ -225,8 +227,8 @@ class FamilyNotificationSensor(SensorEntity):
         self.manager = manager
         device_id = f"{manager.entry.entry_id}_family"
         self._attr_unique_id = f"{device_id}_last_family_notification"
-        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN,device_id)},name="DODENA Learning Manager",
-                                            manufacturer="DODENA",model="Learning Manager",sw_version=VERSION)
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN,device_id)},name="DODENA MATHEMARCH",
+                                            manufacturer="DODENA",model="MATHEMARCH",sw_version=VERSION)
 
     async def async_update(self):
         row = self.manager.store.data.get("family_notification",{})
@@ -285,3 +287,45 @@ class JournalSensor(ChildSensor):
             self._attr_extra_state_attributes={"as_of":diag.get("progress_at"),"stale":bool(diag.get("progress_stale")),
                 "exams":[{"subject":r["subject"],"date":r["exam_date"],"value":value(r),
                           "known_topics":r["journal_progress"]["known_topics"]} for r in rows]}
+
+
+PHASE6_SENSOR_KEYS = ("phase6_minutes_today","phase6_cards_planned","phase6_weekly_progress","screen_time_weekly")
+
+
+def phase6_entities(manager,profile):
+    return [Phase6Sensor(manager,profile,key) for key in PHASE6_SENSOR_KEYS] if phase6_binding(profile) else []
+
+
+class Phase6Sensor(ChildSensor):
+    _attr_entity_registry_enabled_default = False
+    _attr_icon = "mdi:book-open-variant"
+
+    def __init__(self,manager,profile,key):
+        super().__init__(manager,profile,key)
+        self.key = key
+        self._attr_native_unit_of_measurement = {"phase6_minutes_today":"min","phase6_weekly_progress":"%","screen_time_weekly":"min"}.get(key)
+
+    async def async_update(self):
+        state = self.child_state()
+        today = dt_util.now().date().isoformat()
+        info = phase6_state(self.profile,state,dt_util.now().date())
+        fresh = info.get("date") == today and info.get("status") == "available"
+        weekly = info.get("weekly") or {}
+        receipt = state.get("screen_time",{})
+        self._attr_native_value = None
+        self._attr_extra_state_attributes = {"source_available":fresh,"today_coverage_complete":bool(fresh and info.get("today_coverage_complete"))}
+        if self.key == "phase6_minutes_today":
+            rows = [r for r in state.get("journal",{}).get("activities",{}).values()
+                    if r.get("source") == "phase6" and r.get("completed_on") == today and r.get("status") == "completed"]
+            if rows or (fresh and info.get("today_coverage_complete")):
+                self._attr_native_value = round(sum(r.get("actual_seconds",0) for r in rows)/60,2)
+        elif self.key == "phase6_cards_planned" and fresh and (info.get("recommendations") or info.get("today_coverage_complete")):
+            self._attr_native_value = sum(r["cards"] for r in info.get("plan",[]))
+        elif self.key == "phase6_weekly_progress" and fresh:
+            self._attr_native_value = weekly.get("percent")
+            self._attr_extra_state_attributes.update({k:weekly[k] for k in ("week_start","week_end") if k in weekly})
+        elif self.key == "screen_time_weekly" and receipt.get("week_start") == weekly.get("week_start") and fresh:
+            days = receipt.get("days",{})
+            if len(days) == 7 and all(r.get("status") == "confirmed" for r in days.values()):
+                self._attr_native_value = sum(r["minutes"] for r in days.values())
+            self._attr_extra_state_attributes.update(week_start=receipt.get("week_start"),days={d:{"minutes":r["minutes"],"status":r["status"]} for d,r in days.items()})

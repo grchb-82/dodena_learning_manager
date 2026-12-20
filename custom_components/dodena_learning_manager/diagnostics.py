@@ -12,6 +12,7 @@ from .planning.preparation import decide, report
 from .feedback.history import latest_for
 from .journal.core import snapshot, reconcile_manual_effort, records_for
 from .journal.planning import assess as assess_journal
+from .providers.phase6 import reconcile_effort as reconcile_phase6_effort
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,7 +55,7 @@ async def activity(manager, profile, message, *, key="planning_status"):
         if not entity_id:
             return  # Respect disabled/missing diagnostic entity.
         async with asyncio.timeout(5):
-            await hass.services.async_call("logbook","log",{"name":"DODENA Learning Manager",
+            await hass.services.async_call("logbook","log",{"name":"DODENA MATHEMARCH",
                                             "message":message,"entity_id":entity_id},blocking=True)
     except Exception as exc:
         _LOGGER.debug("Activity unavailable (%s)",type(exc).__name__)
@@ -154,6 +155,7 @@ async def run_plan(manager, profile, now, trigger, lessons=None, long_day=None, 
                 spent.update({k:r["minutes"] for k,r in sync.records.items()
                               if r.get("completed_on") == now.date().isoformat()})
                 reconcile_manual_effort(spent, state, now.date())
+                reconcile_phase6_effort(spent, state, now.date())
                 result["completed_minutes"] = sum(spent.values())
             if "exam_preparation" in result:
                 result["exam_preparation"] = preparation_snapshot(
@@ -213,6 +215,7 @@ async def refresh_progress(manager,profile,now,items=None):
         spent = dict(state.get("spent_sessions",{})) if state.get("spent_day") == today else {}
         spent.update({k:r["minutes"] for k,r in sync.records.items() if r.get("completed_on") == today})
         reconcile_manual_effort(spent, state, now.date())
+        reconcile_phase6_effort(spent, state, now.date())
         counts["completed_minutes"] = sum(spent.values())
         spent_changed = state.get("spent_day") == today and state.get("spent_sessions",{}) != spent
         if spent_changed:
