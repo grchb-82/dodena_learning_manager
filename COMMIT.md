@@ -1,6 +1,10 @@
-# feat: release DODENA MATHEMARCH v0.1.9
+# Commit title
 
-- Rebrand the integration and introduce the authenticated MATHEMARCH sidebar with family overview, daily planning, learning journal and exam progress.
-- Synchronize missing homework-copy deadlines from matching timetable lessons while protecting explicit and manually edited dates.
-- Connect the separate DODENA phase6 integration to import cumulative learning evidence, account for actual study time and plan bounded vocabulary reviews.
-- Add opt-in weekly Family Link screen-time adjustments using each child's complete phase6 progress, with five-minute rounding and guarded per-day writes.
+fix: reconcile homework deadlines and add Signal notifications (v0.2.1)
+
+## Commit body
+
+- Reconcile inferred homework deadlines during regular obligation refreshes, including personal copies created after daily planning.
+- Extend timetable lookup and improve matching and deadline-sync diagnostics.
+- Add configurable Signal and Companion App delivery for individual learners and parents.
+- Protect recipient configuration and use independent per-channel notification receipts and saved-recipient test messages.

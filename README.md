@@ -6,7 +6,7 @@ Local, rule-based learning planning for Home Assistant. The integration uses exi
 
 Target platform: Home Assistant Core 2025.12 or newer. Install the WebUntis and/or Schulmanager Online integrations and configure a writable personal To-do list for each child. Local To-do is a suitable choice.
 
-**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.1.9`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
+**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.2.1`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
 
 **Manual installation:** Copy `custom_components/dodena_learning_manager` to the Home Assistant configuration directory under `custom_components/`, then restart.
 
@@ -40,7 +40,7 @@ Go to **Settings → Devices & services → Add integration → DODENA MATHEMARC
 | Homework model | At home (100% estimate), mixed (configurable percentage, default 50%), or at school (no home homework source required, read or charged). |
 | School type | Primary, basic secondary, intermediate secondary, community school, Gymnasium, vocational Gymnasium, other or unspecified. |
 | Class year | 0 = unspecified, otherwise 1–13. |
-| Educational level | Automatic, primary, G, M, E or upper secondary. Sets learning-method guidance, not a time multiplier. |
+| Educational level | Automatic, primary, G, M, E or upper secondary. Sets learning-method guidance and contributes to the optional bounded budget suggestion. |
 | Subject levels | Optional assignments such as `Mathematik=G; Französisch=E`. Use actual school subjects, G/M/E, separated by semicolons or newlines. An unambiguous subject-specific level overrides the general profile. |
 | Time strategy | Flexible (default) or strict. Strict does not exceed the adjusted guide. Flexible permits bounded additional time for near exams on suitable days. |
 | Weekly rest day | Automatic (Sunday off if sessions were planned or completed on all six previous days), fixed Saturday, fixed Sunday or none. |
@@ -314,7 +314,7 @@ Use `set_journal_retention` (`child`, `days`, 30–1095; default 730 days) for t
 
 ### Homework deadlines
 
-Explicit school deadlines are authoritative. For homework without one, WebUntis `date_assigned` and `subject`, or the dated Schulmanager homework title and subject, provide an anchor for the next matching timed lesson. Known subject aliases are matched exactly, not by arbitrary substrings; cancellations and all-day events are excluded. Because the assignment date has no reliable time, lessons on the assignment day are excluded. The lookup covers available timetable events from up to 45 days in the past through 28 days ahead. A source may supply less history or fewer future events. An already past inferred deadline is frozen, not rolled to each new lesson; a covered future deadline can be revised if the class changes. When the relevant calendar history, assignment date, or subject is missing, the established undated/listing-date rules apply rather than reviving old work. Inferred dates are planning metadata and may also be written to a uniquely matched open personal homework copy (see below). Original homework and explicit deadlines are protected. The age and planning horizon use inferred dates where available; the charged daily estimate still uses its existing high-water protection. The homework effort sensor and manual planning response expose inferred deadline dates and counts (source records, not necessarily today's included tasks).
+Explicit school deadlines are authoritative. For homework without one, WebUntis `date_assigned` and `subject`, or the dated Schulmanager homework title and subject, provide an anchor for the next matching timed lesson. Known subject aliases are matched exactly, not by arbitrary substrings; cancellations and all-day events are excluded. When the assignment contains a reliable time, later lessons on the same day are eligible; with a date only, lessons on the assignment day are excluded. The lookup covers available timetable events from up to 45 days in the past through 56 days ahead. A source may supply less history or fewer future events. An already past inferred deadline is frozen, not rolled to each new lesson; a covered future deadline can be revised if the class changes. When the relevant calendar history, assignment date, or subject is missing, the established undated/listing-date rules apply rather than reviving old work. Inferred dates are planning metadata and may also be written to a uniquely matched open personal homework copy (see below). Original homework and explicit deadlines are protected. The age and planning horizon use inferred dates where available; the charged daily estimate still uses its existing high-water protection. The homework effort sensor and manual planning response expose inferred deadline dates and counts (source records, not necessarily today's included tasks).
 
 ### Parallel preparation
 
@@ -382,7 +382,7 @@ minute-based writable `number.*` entities for the child's Monday–Sunday
 Family Link limits, enter the normal minutes per day, confirm the unit, and set
 minimum/maximum minutes (multiples of five). Disable any other automation
 writing the same entities first. On Monday from 05:00 local time, the rule uses
-only that child's complete phase6 previous Monday–Sunday result:
+by default, that child's complete phase6 previous Monday–Sunday result. In combined mode the same rule uses the parent-approved fulfillment percentage instead:
 
 `daily limit = clamp(round_half_up(base minutes × weekly percent / 100 to 5 minutes), minimum, maximum)`
 
@@ -399,3 +399,94 @@ The visible integration name is DODENA MATHEMARCH. Keep the existing technical
 domain `dodena_learning_manager` and repository path when updating an
 existing installation so its configured profiles, entities, services and
 local journal remain associated.
+
+
+### Verified weekly fulfillment (v0.2.0)
+
+The MATHEMARCH sidebar contains an individual seven-day forecast, learning
+tasks, journal, grade reporting, weekly fulfillment and screen-time status.
+Administrators additionally manage parent checks and settings. The forecast
+is not an assignment and does not create remote tasks. Learners can complete
+their confirmed own preparation tasks, optionally with a persistent
+start/pause/resume timer. Only uniquely identified personal homework copies
+can be marked complete. School systems are read-only.
+
+In **Settings → Learning budget & fulfillment**, select the combined model to
+use the weighted previous Monday–Sunday result for free screen time. Suggested
+weights: preparation 35%, homework 30%, phase6 25%, grade reporting 10%.
+Adjust to your family's needs (total 100%). Categories without obligations are
+excluded and the remaining weights are normalized. Missing coverage, ambiguous
+or disappeared open tasks, outstanding parent samples and unverified returned
+grades prevent approval rather than creating a penalty. A full seven-day
+observation period is required. No historical completion is invented.
+Approve the calculation on Monday; a different approved percentage requires a
+reason. The integration does not make a new weekly adjustment outside Monday.
+Only free screen-time number entities explicitly selected by the administrator
+are changed. Prior to activation, configure and verify the seven targets.
+The existing phase6-only model is the default.
+
+The register distinguishes timely completion, late/outstanding work, unclear
+evidence and excused obligations. A parent can confirm, partially credit,
+reject, excuse or flag a claim as unclear with a reason. Random checks are
+selected from claimed completions, with configurable weekly frequency and
+bounded increased sampling after discrepancies. Understanding is recorded
+separately from task completion and only confirmed evidence can inform a
+future study session. A timed session measures elapsed time, not understanding.
+Unmeasured completions retain their estimated duration.
+
+Grade reporting is created only for an examination with recorded preparation,
+not every calendar event. A learner reports the result; a parent confirms it
+into the grade book. Before the grade is returned, the obligation does not
+count against fulfillment. Parents establish the grace period by indicating
+return. The numerical grade is never used in the screen-time calculation.
+Optional child and parent reminders, parent sample notifications and a
+Monday weekly summary use the assigned notification destinations.
+
+Automatic budget suggestions consider age band, school form, educational
+level, timetable, school model, homework and prior measured work. A bounded
+five-minute refinement may be applied after at least six measured sessions
+and three exam grades with configured targets; these are planning heuristics,
+not a validated individual learning-time prediction. Manual budget choices and
+age/day workload caps take precedence. Configure holidays, illness or other
+excused dates in the sidebar. A date range excludes the relevant obligations
+and suppresses new learning assignments on those days.
+
+The weekly fulfillment sensor is disabled by default, like other sensitive
+individual progress sensors. A non-admin sidebar user receives only their
+uniquely assigned profile through the authenticated MATHEMARCH API. This is
+not general HA-wide entity access isolation: use appropriate HA user/device
+permissions and avoid exposing other children's entities in dashboards.
+Data sources, user mappings and notification destinations remain configurable
+in the native integration options; the sidebar exposes the learning, grade,
+notification and screen-time policy settings.
+
+
+### Homework deadline reconciliation
+
+The regular obligation refresh also reconciles inferred deadlines with uniquely
+matched open personal homework copies independently of the daily planning
+windows. This covers copies created after the day's learning plan. The
+homework effort sensor exposes deadline synchronization counts: undated source
+records, inferred and unresolved deadlines, missing or ambiguous copies,
+copies with or without a date, and successful updates. If source history or
+a matching future lesson is unavailable, no deadline is guessed.
+
+### Optional Signal notifications
+
+In the MATHEMARCH sidebar, an administrator can open **Settings** and select
+Companion App, Signal or both for each learner and for the parent group.
+Enter the learner's own international telephone number and, if desired, one
+parent number per line (for example `+491234567890`). Numbers must be unique
+across the configured recipients. A mode using Signal requires saved valid
+numbers and an existing Home Assistant `notify.signal` service. The combined
+mode also requires the corresponding app destination(s).
+
+The test buttons send a neutral message to the saved Signal recipients only;
+service acceptance is not a delivery confirmation. Tests are limited to one
+attempt per recipient per minute. Regular learning summaries, exam reminders,
+grade reminders and parent notifications follow the selected channels. Signal
+messages are text only; interactive learning feedback requires the Companion
+App and is paused in Signal-only mode. Signal phone numbers are only included
+in the administrator's MATHEMARCH settings payload, not the learner panel.
+Home Assistant administrators and access to its configuration storage still
+require appropriate protection.

@@ -8,6 +8,7 @@ from homeassistant.util import dt as dt_util
 from ..task_sync import TaskSync
 from ..diagnostics import run_plan, activity, notification_result, family_notification_result
 from ..notifications import parent_targets
+from ..providers.signal import notify as deliver_notification, child_settings, uses_app
 from .history import data_for, prune, can_ask_load, recipient
 from ..providers.companion import feedback_route, response_user
 from ..journal.core import sync_records
@@ -28,7 +29,7 @@ class FeedbackManager:
         return feedback_route(self.manager.hass, profile, others, self.manager.config.get("parents", []))
 
     def enabled(self, profile, kind):
-        return bool(profile.get("feedback_enabled" if kind == "session" else "load_feedback")
+        return bool(uses_app(child_settings(profile)) and profile.get("feedback_enabled" if kind == "session" else "load_feedback")
                     and self.route(profile))
 
     async def prune_inactive(self, now):
@@ -103,6 +104,8 @@ class FeedbackManager:
                     and request["user"] == response_user(profile, route))
 
     async def ask(self, profile, data, now, kind, fields, message):
+        if not uses_app(child_settings(profile)):
+            return
         route = self.route(profile)
         if route is None:
             return
@@ -119,7 +122,7 @@ class FeedbackManager:
         actions = [{"action": f"{PREFIX}{token}_{answer}", "title": label}
                    for answer, label in labels.items()]
         try:
-            await self.manager.api.notify_actions(recipient(profile), "DODENA Learning Manager", message, actions, expected=route)
+            await self.manager.api.notify_actions(recipient(profile), "DODENA MATHEMARCH", message, actions, expected=route)
         except Exception as exc:
             _LOGGER.warning("Feedback notification not confirmed (%s)", type(exc).__name__)
             # Keep the token if delivery succeeded but the response was lost.
@@ -212,7 +215,7 @@ class FeedbackManager:
         if answer == "help" and profile.get("feedback_parent_help"):
             for target in parent_targets(manager):
                 try:
-                    await manager.api.notify(target, "DODENA – Lernhilfe",
+                    await deliver_notification(manager, target, "DODENA – Lernhilfe",
                                              profile["name"] + " bittet um Unterstützung bei einer Lerneinheit.")
                 except Exception as exc:
                     _LOGGER.warning("Help notification not confirmed (%s)", type(exc).__name__)

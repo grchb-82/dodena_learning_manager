@@ -1,9 +1,26 @@
 """Conservative, stable deadlines from actual timetable events, not weekdays."""
-from datetime import timedelta
+from collections import Counter
+from datetime import datetime, timedelta
 import re
 from ..models import day, instant, text, cancelled, description_field, digest, DataError
 from ..grades.book import subject_key
 from .homework import schulmanager_list_date
+
+PAST_DAYS = 45
+FUTURE_DAYS = 56
+
+# Additional, unambiguous school abbreviations for timetable matching only.
+ALIASES = {
+    "it": "informatik", "inf": "informatik", "informatik": "informatik",
+    "sp": "sport", "bk": "bildende kunst", "ku": "bildende kunst",
+    "mu": "musik", "ph": "physik", "eth": "ethik",
+    "ewg": "erdkunde wirtschaft gemeinschaftskunde",
+    "geo": "geografie", "nwt": "naturwissenschaft und technik",
+}
+
+def normalized_subject(value):
+    key = subject_key(value)
+    return ALIASES.get(key, key)
 
 
 def assignment(provider, row, tz):
@@ -23,7 +40,12 @@ def lesson_subject(row):
             re.search(r'^Typ:\s*cancelledLesson\s*$', description, re.M | re.I)):
         return ''
     # Full subject label when provided; otherwise exact summary without room.
-    return description_field(description, 'Fach') or re.sub(r'^[^\w]+', '', re.split(r'\s+[–—-]\s+', title, maxsplit=1)[0])
+    explicit = description_field(description, 'Fach') or description_field(description, 'Subject')
+    if explicit:
+        return explicit
+    subject = re.sub(r'^[^\w]+', '', re.split(r'\s+[–—-]\s+', title, maxsplit=1)[0])
+    # Strip a clearly labelled room, not arbitrary parenthetical subject text.
+    return re.sub(r'\s*\((?:Raum|Room)\s+[^()]+\)\s*$', '', subject, flags=re.I).strip()
 
 
 def deadline_key(profile, row, assigned, subject):
@@ -35,23 +57,31 @@ async def infer_deadlines(api, profile, source, today, tz, previous):
     """Return source-ID deadlines and a new bounded cache. Never mutate source."""
     provider = profile['provider']
     pending = []
-    seen = set()
+    id_field = 'homework_id' if provider == 'untis' else 'uid'
+    counts = Counter(str(row.get(id_field)) for row in source if row.get(id_field) is not None)
     for row in source:
         uid = row.get('homework_id') if provider == 'untis' else row.get('uid')
-        if uid in seen:
+        if uid is None or counts[str(uid)] != 1:
             continue
-        seen.add(uid)
         if row.get('due_date' if provider == 'untis' else 'due') or row.get('completed') or row.get('status') == 'completed':
             continue
         try:
             assigned, subject = assignment(provider, row, tz)
             if assigned is None or assigned > today:
                 continue
-            normalized = subject_key(subject)
+            normalized = normalized_subject(subject)
         except (DataError, ValueError, TypeError):
             continue
         key = deadline_key(profile, row, assigned, subject)
-        pending.append((row, assigned, normalized, key))
+        # Date-only assignments cannot identify a same-day subsequent lesson.
+        anchor_time = None
+        if provider == 'untis':
+            value = row.get('date_assigned')
+            if isinstance(value, datetime) or (isinstance(value, str) and len(value) > 10):
+                candidate = instant(value, tz)
+                if candidate.hour or candidate.minute or candidate.second or candidate.microsecond:
+                    anchor_time = candidate
+        pending.append((row, assigned, normalized, key, anchor_time))
     result = {}
     iso = today.isoformat()
     cutoff = (today-timedelta(days=90)).isoformat()
@@ -59,12 +89,12 @@ async def infer_deadlines(api, profile, source, today, tz, previous):
     cache = {k:v for k,v in previous.items() if v['last_seen'] >= cutoff}
     if not pending:
         return result, cache
-    recent = [(r, a, s, k) for r, a, s, k in pending if a >= today-timedelta(days=45)]
+    recent = [(r, a, s, k, t) for r, a, s, k, t in pending if a >= today-timedelta(days=PAST_DAYS)]
     events = []
     if recent:
-        start = min(a for _, a, _, _ in recent)
+        start = min(a for _, a, _, _, _ in recent)
         try:
-            events = await api.calendar(profile['timetable'], start, tz, (today-start).days+29)
+            events = await api.calendar(profile['timetable'], start, tz, (today-start).days+FUTURE_DAYS+1)
         except Exception:
             events = []  # optional inference; cached deadlines remain valid
     covered, lessons = set(), []
@@ -73,19 +103,20 @@ async def infer_deadlines(api, profile, source, today, tz, previous):
             start, end = instant(event['start'], tz), instant(event['end'], tz)
             if end <= start or (start.hour == end.hour == 0 and start.minute == end.minute == 0):
                 continue
-            if not today-timedelta(days=45) <= start.date() <= today+timedelta(days=28):
+            if not today-timedelta(days=PAST_DAYS) <= start.date() <= today+timedelta(days=FUTURE_DAYS):
                 continue
             covered.add(start.date())
             subject = lesson_subject(event)
             if subject:
-                lessons.append((start.date(), subject_key(subject)))
+                lessons.append((start, normalized_subject(subject)))
         except (DataError, KeyError, TypeError, ValueError):
             continue
-    for row, assigned, subject, key in pending:
+    for row, assigned, subject, key, anchor_time in pending:
         old = cache.get(key, {})
         due = day(old['due'], tz) if old.get('due') else None
         anchor = day(old['anchor'], tz) if old.get('anchor') else assigned
-        candidates = sorted(d for d, s in lessons if d > assigned and s == subject)
+        candidates = sorted({start.date() for start, s in lessons if s == subject
+                             and (start > anchor_time if anchor_time is not None else start.date() > assigned)})
         # Never roll a known past deadline forward. A newly discovered earlier
         # lesson or a confirmed change on a covered future due day may revise it.
         if due is not None and due >= today:
@@ -94,7 +125,7 @@ async def infer_deadlines(api, profile, source, today, tz, previous):
             elif due in covered and due not in candidates:
                 anchor = due
                 due = candidates[0] if candidates else None
-        elif due is None and assigned >= today-timedelta(days=45):
+        elif due is None and assigned >= today-timedelta(days=PAST_DAYS):
             # With date-only assignment data, exclude same-day lessons.
             # If old calendar history is missing, do not resurrect backlog.
             if anchor >= today-timedelta(days=1) or anchor in covered:
@@ -105,3 +136,31 @@ async def infer_deadlines(api, profile, source, today, tz, previous):
             uid = row.get('homework_id') if provider == 'untis' else row.get('uid')
             result[uid] = due
     return result, cache
+
+
+def deadline_summary(profile, source, inferred, personal):
+    """Report counts only: distinguish unavailable inference from missing copies."""
+    from .homework_copy import marker_lines
+    provider = profile['provider']
+    uid_field, due_field = ('homework_id', 'due_date') if provider == 'untis' else ('uid', 'due')
+    pending = [row for row in source if not row.get(due_field)
+               and not row.get('completed') and row.get('status') != 'completed'
+               and row.get(uid_field) is not None]
+    counts = Counter(str(row[uid_field]) for row in pending)
+    result = {'undated_source': len(pending), 'inferred': len(inferred),
+              'unresolved': len(pending)-len(inferred), 'missing_copy': 0,
+              'ambiguous_copy': 0, 'copy_without_date': 0, 'copy_with_date': 0}
+    for row in pending:
+        uid = row[uid_field]
+        if uid not in inferred or counts[str(uid)] != 1:
+            continue
+        markers = ({f'[Untis:{uid}]', f'Untis-ID: {uid}'} if provider == 'untis'
+                   else {f'[Schulmanager:{uid}]'})
+        copies = [item for item in personal if markers & marker_lines(item)]
+        if not copies:
+            result['missing_copy'] += 1
+        elif len(copies) != 1 or not marker_lines(copies[0]) <= markers:
+            result['ambiguous_copy'] += 1
+        elif copies[0]['status'] != 'completed':
+            result['copy_with_date' if copies[0].get('due') else 'copy_without_date'] += 1
+    return result

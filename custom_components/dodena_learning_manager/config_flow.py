@@ -134,7 +134,7 @@ def budget_preview(identity, old):
 
 
 def notify_valid(hass,value):
-    if not re.fullmatch(r"notify\.[a-z0-9_]+",value):
+    if value == "notify.signal" or not re.fullmatch(r"notify\.[a-z0-9_]+",value):
         return False
     return hass.states.get(value) is not None or (value.startswith("notify.mobile_app_") and hass.services.has_service("notify",value.split(".",1)[1]))
 
@@ -291,7 +291,7 @@ class FamilyOptions(GradeOptionsMixin, ExternalOptionsMixin, config_entries.Opti
             data = complete_profile(user_input, self._identity)
             error=validate_profile(self.hass,self._provider,data,others,self._data["parents"])
             if not error:
-                profile={**{k:self._old[k] for k in ("phase6","screen_time","panel_user") if k in self._old},
+                profile={**{k:self._old[k] for k in ("phase6","screen_time","panel_user","advanced","signal") if k in self._old},
                          **data,"id":self._old.get("id",uuid4().hex),"provider":self._provider}
                 self._data["children"]=others+[profile]
                 return self.async_create_entry(title="",data=self._data)

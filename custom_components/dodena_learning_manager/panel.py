@@ -13,6 +13,10 @@ from .journal.actions import execute, query, SCHEMAS
 from .journal.core import totals, snapshot
 from .providers.phase6 import link_activity, binding as phase6_binding, current_state as phase6_state
 from .providers.screen_time import DAYS, valid_config, adjusted
+from .fulfillment import options, weekly, source_key
+from .panel_actions import ACTIONS, LEARNER_ACTIONS, execute as workflow_action
+from .notifications import settings as notification_settings
+from .providers.signal import child_settings, parent_settings
 
 _LOGGER = logging.getLogger(__name__)
 KEY = DOMAIN+'_panel'
@@ -67,27 +71,54 @@ def build_snapshot(manager,user,msg,today):
     diagnostic = state.get('diagnostics',{})
     iso = today.isoformat()
     plan = diagnostic.get('result',{}) if diagnostic.get('started','')[:10] == iso else {}
-    tasks = [{'title':r['title'],'due':r['due'],'minutes':r['minutes'],'subject':r.get('subject')}
-             for r in state.get('records',{}).values() if r.get('target')==profile['todo'] and r.get('uid')
+    tasks = [{'record':k,'title':r['title'],'due':r['due'],'minutes':r['minutes'],'subject':r.get('subject')}
+             for k,r in state.get('records',{}).items() if r.get('target')==profile['todo'] and r.get('uid')
              and not r.get('completed_on') and not r.get('dismissed') and not r.get('pending_update')
              and r.get('exam_day','')>iso and r.get('due','')<=iso]
     phase6 = phase6_state(profile,state,today)
     screen = profile.get('screen_time',{})
-    weekly = phase6.get('weekly')
+    composite=weekly(profile,state,today)
+    cfg=options(profile)
+    combined=cfg['mode']=='combined'
+    weekly_data=composite if combined else phase6.get('weekly')
+    approval=state.get('fulfillment',{}).get('approval',{})
+    approved=combined and approval.get('token')==composite['token']
+    if approved:
+        weekly_data={**composite,'percent':approval['percent']}
     receipt = state.get('screen_time',{})
     safe_receipt = {}
-    if weekly and receipt.get('week_start') == weekly['week_start']:
+    if weekly_data and receipt.get('week_start') == weekly_data['week_start']:
         safe_receipt = {'week_start':receipt['week_start'],'percent':receipt.get('percent'),
                         'days':{d:{'minutes':r['minutes'],'status':r['status']} for d,r in receipt.get('days',{}).items()}}
-    screen_info = {'enabled':valid_config(screen),'weekly':weekly,'receipt':safe_receipt}
-    if valid_config(screen) and weekly:
+    screen_info = {'enabled':valid_config(screen),'weekly':weekly_data,'receipt':safe_receipt,'mode':cfg['mode'],'approved':bool(approved),'can_approve':bool(user.is_admin and today.weekday()==0 and combined and composite['complete'] and valid_config(screen) and not safe_receipt.get('days'))}
+    if valid_config(screen) and weekly_data and weekly_data.get('percent') is not None:
         screen_info['days'] = [{'day':d,'base':screen['bases'][d],
-                                'minutes':adjusted(screen['bases'][d],weekly['percent'],screen.get('minimum',0),screen.get('maximum',1440))} for d in DAYS]
+                                'minutes':adjusted(screen['bases'][d],weekly_data['percent'],screen.get('minimum',0),screen.get('maximum',1440))} for d in DAYS]
+    # Only the selected profile's data; internal markers, source IDs, target
+    # entity IDs and other children never enter a learner response.
+    data=state.get('fulfillment',{})
+    rows=[{'id':k,**{f:r.get(f) for f in ('category','title','due','status','minutes','review')},
+           'can_complete':bool(r.get('copy_uid')) and r['status'] in ('open','late','unknown')}
+          for k,r in data.get('rows',{}).items() if r['source']==source_key(profile)]
+    rows.sort(key=lambda r:r['due'],reverse=True)
+    grades=[{'id':k,**{f:r.get(f) for f in ('subject','exam_date','status','due','grade')}}
+            for k,r in data.get('grades',{}).items()]
+    grades.sort(key=lambda r:r['exam_date'],reverse=True)
+    checks=[{'id':k,**c,'title':data['rows'][k]['title']}
+            for k,c in data.get('checks',{}).items() if k in data.get('rows',{})] if user.is_admin else []
+    admin_settings={'advanced':cfg,'screen':screen,'notifications':notification_settings(manager.config),
+                    'profile':{k:profile.get(k) for k in ('school_type','education_level','grade_year','budget_override','rest_day','budget_strategy','subject_levels_text')},
+                    'signal':child_settings(profile),'signal_parents':parent_settings(manager.config),
+                    'signal_available':bool(user.is_admin and manager.hass.services.has_service('notify','signal'))}
     return {'date':iso,'admin':bool(user.is_admin),'child_id':profile['id'],
             'children':[{'id':p['id'],'name':p['name'],'today':totals(manager.store.data['children'].get(p['id'],{}),today)['today']} for p in profiles],
             'name':profile['name'],'journal':result,'tasks':tasks,'plan':deepcopy(plan),
             'planning_status':diagnostic.get('status') if plan else None,'phase6':{k:deepcopy(v) for k,v in phase6.items() if k != 'binding'},
-            'phase6_connected':bool(phase6_binding(profile)), 'screen_time':screen_info}
+            'phase6_connected':bool(phase6_binding(profile)), 'screen_time':screen_info,
+            'fulfillment':{'weekly':composite,'rows':rows[:200],'grades':grades[:100],'checks':checks[:100]},
+            'study_timer':deepcopy(state.get('study_timer')),
+            'preview':deepcopy(state.get('preview',{})) if state.get('preview',{}).get('date')==iso else {},
+            'settings':deepcopy(admin_settings) if user.is_admin else {}}
 
 
 def manager_for(hass):
@@ -119,7 +150,7 @@ async def ws_panel(hass,connection,msg):
     connection.send_result(msg['id'],result)
 
 
-_ALLOWED = ('log_study','update_study','delete_study','set_journal_topics','set_goal_exemption','link_phase6')
+_ALLOWED = ('log_study','update_study','delete_study','set_journal_topics','set_goal_exemption','link_phase6') + ACTIONS
 
 
 @websocket_api.websocket_command({vol.Required('type'):DOMAIN+'/panel_action',vol.Required('child_id'):str,
@@ -130,14 +161,19 @@ async def ws_action(hass,connection,msg):
     user = connection.user
     profile = selected_profile(manager,user,msg['child_id']) if manager else None
     action = msg['action']
-    if not profile or (not user.is_admin and action!='log_study'):
+    if not profile or (not user.is_admin and action not in ('log_study',)+LEARNER_ACTIONS):
         connection.send_error(msg['id'],'unauthorized','No permission for this operation')
         return
     try:
         # The selected server-authorized child takes precedence over any
         # caller-supplied data.child. Unknown fields fail the existing schema.
         data = {**msg['data'],'child':profile['id']}
-        if action == 'link_phase6':
+        if action in ACTIONS:
+            async with manager.lock:
+                if manager.stopping or not selected_profile(manager,user,profile['id']):
+                    raise PermissionError('Unavailable')
+                result=await workflow_action(manager,profile,user,action,msg['data'],dt_util.now())
+        elif action == 'link_phase6':
             if not user.is_admin:
                 raise PermissionError('Administrator required')
             if set(data) - {'child','activity_id','exam_id','topic'} or not all(isinstance(data.get(k,''),str) and len(data.get(k,''))<=180 for k in ('activity_id','exam_id','topic')):

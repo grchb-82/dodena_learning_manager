@@ -11,6 +11,7 @@ from .models import digest
 import json
 from .grades.book import new_book, summary
 from .journal.core import totals
+from .fulfillment import weekly as fulfillment_week, options
 from .providers.phase6 import binding as phase6_binding, current_state as phase6_state
 
 SCAN_INTERVAL = timedelta(minutes=1)
@@ -169,7 +170,8 @@ class PlanningSensor(ChildSensor):
             if key == "homework_effort":
                 self._attr_extra_state_attributes.update(inferred_due_count=result.get("homework_inferred_due_count"),
                                                         inferred_due_dates=result.get("homework_inferred_due_dates", []),
-                                                        copy_due_updates=result.get("homework_copy_due_updates"))
+                                                        copy_due_updates=result.get("homework_copy_due_updates"),
+                                                        deadline_sync=state.get("homework_due_diagnostics",{}))
         elif key in PREPARATION_KEYS:
             self.update_preparation(diag,now,key)
         elif key == "last_notification":
@@ -293,7 +295,8 @@ PHASE6_SENSOR_KEYS = ("phase6_minutes_today","phase6_cards_planned","phase6_week
 
 
 def phase6_entities(manager,profile):
-    return [Phase6Sensor(manager,profile,key) for key in PHASE6_SENSOR_KEYS] if phase6_binding(profile) else []
+    keys=PHASE6_SENSOR_KEYS if phase6_binding(profile) else ("screen_time_weekly",) if options(profile)["mode"]=="combined" else ()
+    return [Phase6Sensor(manager,profile,key) for key in (*keys,"fulfillment_weekly")]
 
 
 class Phase6Sensor(ChildSensor):
@@ -303,7 +306,7 @@ class Phase6Sensor(ChildSensor):
     def __init__(self,manager,profile,key):
         super().__init__(manager,profile,key)
         self.key = key
-        self._attr_native_unit_of_measurement = {"phase6_minutes_today":"min","phase6_weekly_progress":"%","screen_time_weekly":"min"}.get(key)
+        self._attr_native_unit_of_measurement = {"phase6_minutes_today":"min","phase6_weekly_progress":"%","screen_time_weekly":"min","fulfillment_weekly":"%"}.get(key)
 
     async def async_update(self):
         state = self.child_state()
@@ -324,7 +327,11 @@ class Phase6Sensor(ChildSensor):
         elif self.key == "phase6_weekly_progress" and fresh:
             self._attr_native_value = weekly.get("percent")
             self._attr_extra_state_attributes.update({k:weekly[k] for k in ("week_start","week_end") if k in weekly})
-        elif self.key == "screen_time_weekly" and receipt.get("week_start") == weekly.get("week_start") and fresh:
+        elif self.key == "fulfillment_weekly":
+            report=fulfillment_week(self.profile,state,dt_util.now().date())
+            self._attr_native_value=report["percent"]
+            self._attr_extra_state_attributes={k:report[k] for k in ("week_start","week_end","complete","components")}
+        elif self.key == "screen_time_weekly" and receipt.get("week_start") == (dt_util.now().date()-timedelta(days=dt_util.now().weekday()+7)).isoformat():
             days = receipt.get("days",{})
             if len(days) == 7 and all(r.get("status") == "confirmed" for r in days.values()):
                 self._attr_native_value = sum(r["minutes"] for r in days.values())

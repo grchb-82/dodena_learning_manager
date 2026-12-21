@@ -8,7 +8,7 @@ from homeassistant.helpers.event import async_track_time_interval, async_track_t
 from .models import exam_events, source_stage, text, digest
 from .providers.ha import HomeAssistantProvider
 from .providers.homework import HomeworkPolicy, assess_homework, accounted_effort
-from .providers.homework_due import infer_deadlines
+from .providers.homework_due import infer_deadlines, deadline_summary
 from .providers.homework_copy import sync_copy_deadlines
 from .providers.phase6 import refresh as refresh_phase6, reconcile_effort as reconcile_phase6_effort, plan_remaining as plan_phase6, planned_lines as phase6_lines, binding as phase6_binding
 from .providers.screen_time import apply_week as apply_screen_time
@@ -22,11 +22,16 @@ from .planning.daily import GAP_HINT, active_exams, task_fields, task_key
 from .task_sync import TaskSync
 from .grades.book import prioritize, new_book
 from .diagnostics import afternoon_time, run_plan, activity, notification_result, family_notification_result, refresh_progress
-from .notifications import FamilyNotifications, settings, due, child_target, parent_targets, format_lines
+from .notifications import FamilyNotifications, settings, due, child_targets, parent_targets, format_lines
 from .providers.companion import same_target
-from .journal.core import sync_records, reconcile_manual_effort, records_for, snapshot, METHODS
+from .providers.signal import notify as deliver_notification
+from .journal.core import managed_effort, sync_records, reconcile_manual_effort, records_for, snapshot, METHODS
 from .journal.planning import assess as assess_journal
 from .journal.statistics import preferred_method
+from .fulfillment import homework_observation, select_sample, prune, data_for as fulfillment_data
+from .grade_reporting import synchronize as synchronize_grades
+from .weekly_preview import build_preview
+from .obligation_notifications import notify_obligations
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -88,21 +93,31 @@ class LearningManager:
             for profile in self.config["children"]:
                 if self.stopping:
                     return
+                phase6_read_ok=True
                 if phase6_binding(profile):
                     try:
                         changed = await refresh_phase6(self,profile,now)
-                        await apply_screen_time(self,profile,now)
                         state = self.store.child(profile)
                         if (changed and state.get("morning") == now.date().isoformat()
                                 and time(6,30) <= now.time() < time(18,30)):
                             await run_plan(self,profile,now,"feedback",allow_new=False)
                     except Exception as exc:
+                        phase6_read_ok=False
                         _LOGGER.warning("Optional phase6 synchronization interrupted (%s)", type(exc).__name__)
                 try:
                     items = await self.feedback.poll(profile, now)
                     await refresh_progress(self,profile,now,items)
                 except Exception as exc:
                     _LOGGER.warning("Feedback polling interrupted (%s)", type(exc).__name__)
+                try:
+                    await self.refresh_obligations(profile,now)
+                except Exception as exc:
+                    _LOGGER.warning("Fulfillment source unavailable (%s)",type(exc).__name__)
+                try:
+                    if phase6_read_ok:
+                        await apply_screen_time(self,profile,now)
+                except Exception as exc:
+                    _LOGGER.warning("Screen time synchronization interrupted (%s)",type(exc).__name__)
             if time(6,30) <= now.time() < time(18,30):
                 for profile in self.config["children"]:
                     if self.stopping:
@@ -119,6 +134,7 @@ class LearningManager:
                     await self.store.save()
                 try:
                     await self.notifications.tick(now)
+                    await notify_obligations(self,now)
                 except Exception as exc:
                     _LOGGER.warning("Scheduled notification interrupted (%s)",type(exc).__name__)
             if due(now, settings(self.config)["evening_time"]) and not self.stopping:
@@ -127,6 +143,45 @@ class LearningManager:
                 except Exception as exc:
                     _LOGGER.warning("Evening summary interrupted (%s)",type(exc).__name__)
 
+    async def refresh_obligations(self,profile,now):
+        state=self.store.child(profile)
+        data=fulfillment_data(state,now.date())
+        last=data.get('last_poll',0)
+        # A fresh read before Monday's limit calculation, and bounded polling
+        # throughout the day to observe actual homework completion.
+        if not last or now.timestamp()-last>=1800 or now.date().isoformat()!=data.get('poll_day'):
+            try:
+                items=await self.api.todos(profile['todo'],True)
+                sync=TaskSync(self.api,self.store,self.entry.entry_id,profile)
+                await sync.observe(items,now.date())
+                source=await self.api.homework(profile) if needs_homework_source(profile) else []
+                inferred,cache=await infer_deadlines(self.api,profile,source,now.date(),now.tzinfo,state.get('homework_deadlines',{}))
+                homework_observation(profile,state,source,items,inferred,now.date(),now.tzinfo)
+                state['homework_deadlines']=cache
+                await self.apply_homework_deadlines(profile,state,source,inferred,items,now)
+                data.update(last_poll=now.timestamp(),poll_day=now.date().isoformat(),poll_ok=True)
+                await self.store.save()
+            except Exception:
+                data['poll_ok']=False
+                await self.store.save()
+                raise
+        changed=synchronize_grades(profile,state,now.date())
+        changed=select_sample(profile,state,now.date()) or changed
+        changed=prune(state,now.date()) or changed
+        if changed:
+            await self.store.save()
+
+    async def apply_homework_deadlines(self,profile,state,source,inferred,items,now):
+        """Correct existing personal copies independently of planning slots."""
+        # The copy synchronizer verifies identity, ownership and readback.
+        count=await sync_copy_deadlines(self.api,self.store,profile,source,inferred,now.date(),now.tzinfo)
+        fresh=await self.api.todos(profile['todo'],True) if inferred else items
+        state['homework_due_diagnostics']={
+            **deadline_summary(profile,source,inferred,fresh),
+            'updated':count,'at':now.isoformat(),
+        }
+        return count
+
     async def plan_if_due(self,profile,now):
         if not time(6,30) <= now.time() < time(18,30):
             return
@@ -134,7 +189,8 @@ class LearningManager:
         key = today.isoformat()
         state = self.store.child(profile)
         # On config changes, replan once without resetting ownership or completion history.
-        planning_profile = {k:v for k,v in profile.items() if k not in ("notify_exam_reminders","notify_after_school","notify_evening_summary")}
+        planning_profile = {k:v for k,v in profile.items() if k not in ("notify_exam_reminders","notify_after_school","notify_evening_summary","advanced","signal")}
+        planning_profile["advanced"]={k:profile.get("advanced",{}).get(k) for k in ("adaptive_budget","exceptions")}
         fingerprint = digest("pedagogy-v4", json.dumps(planning_profile,sort_keys=True))
         if state.get("config") != fingerprint:
             state.pop("morning",None)
@@ -194,12 +250,13 @@ class LearningManager:
             state["homework_deadlines"] = deadline_cache
         sync = TaskSync(self.api,self.store,self.entry.entry_id,profile)
         await sync.observe(items,today)
-        copied_deadlines = await sync_copy_deadlines(self.api,self.store,profile,source,inferred,today,tz)
-        await self.cleanup_old_targets(profile, sync)
+        homework_observation(profile,sync.state,source,items,inferred,today,tz)
+        copied_deadlines = await self.apply_homework_deadlines(profile,sync.state,source,inferred,items,now)
+        await self.cleanup_old_targets(profile, sync, today)
         if sync.state.get("spent_day") != iso:
             sync.state.update(spent_day=iso, spent_sessions={})
         spent_sessions = sync.state.setdefault("spent_sessions", {})
-        spent_sessions.update({key: r["minutes"] for key, r in sync.records.items()
+        spent_sessions.update({key: managed_effort(r) for key, r in sync.records.items()
                                if r.get("completed_on") == iso})
         reconcile_manual_effort(spent_sessions, sync.state, today)
         reconcile_phase6_effort(spent_sessions, sync.state, today)
@@ -235,7 +292,7 @@ class LearningManager:
             if expired or changed or absent_confirmed:
                 if changed and not r.get("dismissed"):
                     gaps.add(exam_id)
-                await sync.delete(key, open_only=True)
+                await sync.delete(key, open_only=True,today=today)
                 if key in sync.records:
                     cleanup_pending.add(key)
         # Invalidate estimates from the old policy, never the task ledger.
@@ -323,7 +380,7 @@ class LearningManager:
         for key,record in list(sync.scoped_records().items()):
             if record.get("completed_on") or record.get("dismissed") or key in chosen or key in retained or key in tombstones:
                 continue
-            await sync.delete(key,open_only=True)
+            await sync.delete(key,open_only=True,today=today)
             if key in sync.records:
                 uncertain += 1
         if uncertain:
@@ -439,6 +496,13 @@ class LearningManager:
                                    count=allow_new and not relief and not uncertain and bool(confirmed_assignments))
         for row in preparations:
             row["deferred_days"] = history[row["exam_key"]]
+        # Seven-day outlook is a non-binding forecast, at most once per day.
+        if sync.state.get('preview',{}).get('date')!=iso:
+            try:
+                future_lessons=await self.api.calendar(profile['timetable'],today,tz,7)
+                sync.state['preview']=build_preview(profile,sync.state,today,tz,future_lessons,exams)
+            except Exception:
+                sync.state['preview']={'date':iso,'status':'unavailable','days':[]}
         await self.store.save()
         return {"exam_preparation": preparations, "budget_minutes": budget, "planning_ceiling_minutes": ceiling,
                 "homework_minutes": effort, "school_minutes": day.school_minutes,
@@ -463,7 +527,7 @@ class LearningManager:
                     "insufficient_budget" if available < 5 else
                     no_session_reason(row["reason"] for row in preparations))}
 
-    async def cleanup_old_targets(self, profile, sync):
+    async def cleanup_old_targets(self, profile, sync, today=None):
         """Only remove confirmed open owned tasks from an unassigned old target."""
         protected = {p.get(k) for p in self.config["children"] for k in ("todo", "homework", "exams", "timetable")}
         targets = {r["target"] for r in sync.records.values()} - protected
@@ -475,7 +539,7 @@ class LearningManager:
                         continue
                     item = previous.find(await self.api.todos(target, True), key)
                     if item and item["status"] == "needs_action":
-                        await previous.delete(key, open_only=True)
+                        await previous.delete(key, open_only=True,today=today)
             except Exception as exc:
                 _LOGGER.warning("Old target cleanup deferred (%s)", type(exc).__name__)
 
@@ -534,7 +598,7 @@ class LearningManager:
             receipts.pop(key,None)
             raise
         try:
-            await self.api.notify(target,title,message)
+            await deliver_notification(self,target,title,message)
         except Exception as exc:
             receipts[key] = "unconfirmed"
             _LOGGER.warning("Notification not confirmed (%s)",type(exc).__name__)
@@ -561,8 +625,8 @@ class LearningManager:
         failures = []
         cutoff = (now.date()-timedelta(days=6)).isoformat()
         for profile in self.config["children"]:
-            target = child_target(self,profile) if cfg["evening_children"] and profile.get("notify_evening_summary",True) else ""
-            child_pending = bool(target and not self.has_receipt(today,profile["id"],target))
+            targets = child_targets(self,profile) if cfg["evening_children"] and profile.get("notify_evening_summary",True) else []
+            child_pending = [t for t in targets if not self.has_receipt(today,profile["id"],t)]
             if not (child_pending or parents_pending):
                 continue
             state = self.store.data["children"].get(profile["id"],{})
@@ -584,7 +648,7 @@ class LearningManager:
                 if completed:
                     summary += f"\nErledigte Lerneinheiten: {completed}"
                 sections.append(profile["name"] + ":\n" + summary)
-            if child_pending:
+            for target in child_pending:
                 title = "📚 Heute noch offen"
                 if not lines and cfg["positive_summary"] and completed:
                     title = "📚 Dein Tagesabschluss"

@@ -7,6 +7,8 @@ from .models import digest, exam_events
 from .feedback.history import latest_for, workload_factor
 from .planning.phases import phase, PHASES
 from .providers.companion import conflicts, same_target
+from .providers.signal import (child_settings, parent_settings, uses_app,
+                               child_signal_target, parent_signal_targets)
 from .task_sync import TaskSync
 from .providers.phase6 import planned_lines as phase6_lines
 
@@ -51,17 +53,26 @@ def due(now, configured):
 
 def child_target(manager, profile):
     target = profile.get("notify", "")
+    if not uses_app(child_settings(profile)) or target == "notify.signal":
+        return ""
     others = [p for p in manager.config["children"] if p["id"] != profile["id"]]
     return target if target and not conflicts(manager.hass, target, others, manager.config.get("parents", [])) else ""
 
 
+
+def child_targets(manager, profile):
+    app = child_target(manager, profile)
+    signal = child_signal_target(manager.config, profile)
+    return [target for target in (app, signal) if target]
+
+
 def parent_targets(manager):
     result = []
-    for target in manager.config.get("parents", []):
-        if not conflicts(manager.hass, target, manager.config["children"]) and not any(
+    for target in manager.config.get("parents", []) if uses_app(parent_settings(manager.config)) else []:
+        if target != "notify.signal" and not conflicts(manager.hass, target, manager.config["children"]) and not any(
                 same_target(manager.hass, target, old) for old in result):
             result.append(target)
-    return result
+    return result + parent_signal_targets(manager.config)
 
 
 def format_lines(lines, limit, bullet=True):
@@ -126,18 +137,22 @@ class FamilyNotifications:
         manager = self.manager
         today = now.date().isoformat()
         for profile in manager.config["children"]:
-            target = child_target(manager, profile)
+            targets = child_targets(manager, profile)
             state = manager.store.data["children"].get(profile["id"], {})
             scope = "after_school:" + profile["id"]
-            if not profile.get("notify_after_school",True) or not target or state.get("afternoon") != today or manager.has_receipt(today, scope, target):
+            if not profile.get("notify_after_school",True) or state.get("afternoon") != today:
+                continue
+            pending = [t for t in targets if not manager.has_receipt(today, scope, t)]
+            if not pending:
                 continue
             try:
                 lines = await study_lines(manager, profile, now)
             except Exception as exc:
                 _LOGGER.warning("After-school summary deferred (%s)", type(exc).__name__)
                 continue
-            await manager.send_once(today, scope, target, "📚 Dein Lernplan für heute",
-                                    format_lines(lines, 2800), profile=profile, now=now)
+            for target in pending:
+                await manager.send_once(today, scope, target, "📚 Dein Lernplan für heute",
+                                        format_lines(lines, 2800), profile=profile, now=now)
 
     async def reminders(self, now, cfg):
         manager = self.manager
@@ -147,9 +162,9 @@ class FamilyNotifications:
         parents = parent_targets(manager) if cfg["remind_parents"] else []
         parents_pending = any(not manager.has_receipt(today,"exam_parents",t) for t in parents)
         for profile in manager.config["children"]:
-            target = child_target(manager, profile) if cfg["remind_children"] and profile.get("notify_exam_reminders",True) else ""
+            targets = child_targets(manager, profile) if cfg["remind_children"] and profile.get("notify_exam_reminders",True) else []
             scope = "exam_child:" + profile["id"]
-            child_pending = bool(target and not manager.has_receipt(today,scope,target))
+            child_pending = [t for t in targets if not manager.has_receipt(today,scope,t)]
             if not (child_pending or parents_pending):
                 continue
             try:
@@ -162,7 +177,7 @@ class FamilyNotifications:
             state = manager.store.data["children"].get(profile["id"], {})
             matching = [e for e in exams if (e.start.date()-now.date()).days in days]
             lines = [exam_line(profile,state,e,now) for e in matching]
-            if child_pending:
+            for target in child_pending:
                 await manager.send_once(today,scope,target,"📚 Deine bevorstehenden Prüfungen",
                                         format_lines(lines,2800),profile=profile,now=now)
             if lines:

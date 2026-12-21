@@ -19,6 +19,8 @@ const style = `
  select{max-width:100%}
  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:14px;margin:14px 0}
  .card{background:var(--ha-card-background,var(--card-background-color));border:1px solid var(--divider-color,#ddd);border-radius:14px;padding:16px;min-width:0}
+ .card+.card{margin-top:12px}
+ .grid>.card+.card{margin-top:0}
  .card h2{font-size:17px;margin:0 0 12px}
  .metric{font-size:29px;font-weight:650;margin:5px 0}
  .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between;border-top:1px solid var(--divider-color);padding:11px 0}
@@ -72,6 +74,19 @@ const style = `
 const WEEKDAYS = {
   monday:'Montag',tuesday:'Dienstag',wednesday:'Mittwoch',thursday:'Donnerstag',friday:'Freitag',saturday:'Samstag',sunday:'Sonntag'
 };
+const PARTS={learning:'Prüfungsvorbereitung',homework:'Hausaufgaben',phase6:'phase6',grades:'Notenrückmeldung'};
+const STATUS={open:'Offen',completed:'Erledigt',late:'Verspätet / offen',unknown:'Unklar',excused:'Entschuldigt',waiting:'Noch nicht zurückgegeben',returned:'Rückmeldung fällig',reported:'Gemeldet – Bestätigung offen',confirmed:'Bestätigt',excluded:'Nicht relevant'};
+const REVIEW=[['confirmed','Erledigt'],['partial','Teilweise erledigt'],['not_done','Nicht erledigt'],['excused','Entschuldigt'],['unclear','Unklar']];
+function toggle(value){
+  const node=input('checkbox');
+  node.checked=Boolean(value);
+  return node;
+}
+function numericInput(value,min,max,step=1){
+  const node=input('number',value);
+  node.min=min;node.max=max;node.step=step;
+  return node;
+}
 const METHODS = {
   retrieval:'Abrufübung',application:'Anwendungsaufgaben',review:'Wiederholung',orientation:'Orientierung',guided_study:'Angeleitetes Lernen',self_explanation:'Selbsterklärung',reading:'Lesen',mixed_practice:'Gemischte Übungen',error_correction:'Fehlerkorrektur'
 };
@@ -161,6 +176,7 @@ class MathemarchPanel extends HTMLElement {
       this.generation++;
       this.data=null;
       this.pendingLog=null;
+      this.notice='';
       this.child='';
       this.exam='';
       this.subject='';
@@ -178,6 +194,8 @@ class MathemarchPanel extends HTMLElement {
     if(this._hass&&!this.data&&!this.busy)this.load();
   }
   disconnectedCallback(){
+    if(this.timerTicker)clearInterval(this.timerTicker);
+    this.timerTicker=null;
     this.generation++;
     this.busy=false;
     this.data=null;
@@ -219,25 +237,29 @@ class MathemarchPanel extends HTMLElement {
     if(this.busy||!this.data)return;
     this.busy=true;
     this.error='';
+    this.notice='';
     this.render();
     const generation=++this.generation;
     try{
-      await this._hass.callWS({
+      const result=await this._hass.callWS({
         type:`${NS}/panel_action`,child_id:this.child,action,data
       });
       if(generation!==this.generation||!this.isConnected)return;
       if(action==='log_study')this.pendingLog=null;
+      if(action==='test_signal')this.notice=`Signal-Test: ${result.accepted} durch den Dienst angenommen.`;
       this.busy=false;
       await this.load();
     }catch(e){
       if(generation===this.generation){
-        this.error='Änderung nicht gespeichert. Bitte Eingaben und Berechtigung prüfen.';
+        this.error=action==='test_signal'?'Signal-Test nicht bestätigt. Bitte gespeicherte Empfänger und Dienst prüfen.':'Änderung nicht gespeichert. Bitte Eingaben und Berechtigung prüfen.';
         this.busy=false;
         this.render();
       }
     }
   }
   render(){
+    if(this.timerTicker)clearInterval(this.timerTicker);
+    this.timerTicker=null;
     const root=this.shadowRoot;
     root.replaceChildren();
     root.append(el('style','',style));
@@ -252,6 +274,7 @@ class MathemarchPanel extends HTMLElement {
     reload.disabled=this.busy;
     add(shell,add(el('header','header'),menu,brand,reload));
     if(this.error)shell.append(el('div','alert',this.error));
+    if(this.notice)shell.append(el('div','muted',this.notice));
     if(!this.data){
       shell.append(empty(this.busy?'Daten werden geladen …':'Keine Lerndaten verfügbar.'));
       return;
@@ -260,6 +283,7 @@ class MathemarchPanel extends HTMLElement {
     const names=data.children.map(c=>[c.id,c.name]);
     const childSelection=select(names,this.child,v=>{
       this.child=v;
+      this.notice='';
       this.exam='';
       this.subject='';
       this.offset=0;
@@ -267,7 +291,7 @@ class MathemarchPanel extends HTMLElement {
       this.load();
     });
     childSelection.disabled=this.busy;
-    const tabs=['Übersicht','Lernplanung','Lernjournal','Prüfungen','Bildschirmzeit',...(data.admin?['Einstellungen']:[])];
+    const tabs=['Übersicht','Lernplanung','Wochenplan','Lernjournal','Prüfungen','Noten','Bildschirmzeit',...(data.admin?['Lernkontrollen','Einstellungen']:[])];
     if(!tabs.includes(this.tab))this.tab='Übersicht';
     const nav=el('nav','nav');
     nav.setAttribute('aria-label','MATHEMARCH Bereiche');
@@ -282,6 +306,12 @@ class MathemarchPanel extends HTMLElement {
       case 'Übersicht':this.overview(content,data);
       break;
       case 'Lernplanung':this.planning(content,data);
+      break;
+      case 'Wochenplan':this.weekPlan(content,data);
+      break;
+      case 'Noten':this.grades(content,data);
+      break;
+      case 'Lernkontrollen':this.controls(content,data);
       break;
       case 'Lernjournal':this.journal(content,data);
       break;
@@ -321,7 +351,37 @@ class MathemarchPanel extends HTMLElement {
     for(const a of d.plan.homework_items||[])school.append(line(a.title,`${a.due||'Ohne Frist'} · ${minute(a.minutes)} geschätzt`));
     if(!d.plan.homework_items?.length)school.append(empty('Keine berücksichtigten Hausaufgaben im heutigen Plan.'));
     const tasks=card('Prüfungsvorbereitung');
-    for(const a of d.tasks||[])tasks.append(line(a.title,`${a.due} · ${minute(a.minutes)}`));
+    const timer=d.study_timer;
+    if(timer){
+      const session=card('Aktive Lernzeit');
+      const clock=el('span','metric');
+      const updateClock=()=>{
+        const seconds=Math.max(0,Number(timer.seconds||0)+(timer.running_since==null?0:Math.floor(Date.now()/1000-timer.running_since)));
+        clock.textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+      };
+      updateClock();
+      if(timer.running_since!=null&&typeof setInterval==='function')this.timerTicker=setInterval(updateClock,1000);
+      add(session,line(timer.running_since==null?'Pausiert':'Läuft'),clock,
+        add(el('div','controls'),
+          button(timer.running_since==null?'Fortsetzen':'Pausieren',()=>this.action(timer.running_since==null?'timer_resume':'timer_pause',{record:timer.record})),
+          button('Beenden & abhaken',()=>this.action('timer_finish',{record:timer.record}),'primary'),
+          button('Verwerfen',()=>this.action('timer_discard',{}))));
+      tasks.append(session);
+    }
+    for(const a of d.tasks||[]){
+      const row=line(a.title,`${a.due} · ${minute(a.minutes)}`);
+      if(a.record&&!timer)add(row,add(el('div','controls'),
+        button('Start',()=>this.action('timer_start',{record:a.record})),
+        button('Erledigt',()=>this.action('complete_task',{record:a.record}))));
+      tasks.append(row);
+    }
+    for(const a of d.fulfillment?.rows||[]){
+      if(a.category==='homework'&&['open','late','unknown'].includes(a.status)){
+        const row=line(a.title,`${a.due} · ${STATUS[a.status]}`);
+        if(a.can_complete)row.append(button('Erledigt',()=>this.action('complete_homework',{id:a.id})));
+        school.append(row);
+      }
+    }
     if(!d.tasks?.length)tasks.append(empty('Keine bestätigten offenen Lernaufgaben.'));
     const p6=card('phase6');
     if(!d.phase6_connected)p6.append(empty('Nicht verbunden.'));
@@ -480,32 +540,192 @@ class MathemarchPanel extends HTMLElement {
     }
     if(!d.journal.exams?.length)root.append(empty('Keine Prüfung im Lernjournal vorhanden.'));
   }
+  weekPlan(root,d){
+    const c=card('Die nächsten sieben Tage');
+    const days=d.preview?.days||[];
+    c.append(empty('Vorschau – geschätzte Zeiten und mögliche Lernaufgaben, keine verbindliche Zuteilung.'));
+    for(const r of days){
+      const day=card(r.date);
+      add(day,line(r.rest?'Ruhetag / Freistellung':'Lernbudget',minute(r.budget)),line('Schulzeit',minute(r.school_minutes)));
+      for(const h of r.homework||[])day.append(line(h.title,minute(h.minutes)));
+      for(const a of r.preparation||[])day.append(line(a.subject+' · Vorbereitung',minute(a.minutes)));
+      if(r.phase6_cards!=null)day.append(line('phase6',r.phase6_cards+' Karten'));
+      c.append(day);
+    }
+    if(!days.length)c.append(empty('Noch keine Vorschau verfügbar.'));
+    root.append(c);
+  }
+  grades(root,d){
+    const c=card('Rückmeldung zu vorbereiteten Prüfungen');
+    c.append(empty('Die Rückmeldung zählt – nicht die Höhe der Note. Eltern bestätigen die Eintragung.'));
+    for(const row of d.fulfillment?.grades||[]){
+      const item=card(row.subject+' · '+row.exam_date);
+      add(item,line(STATUS[row.status]||row.status,row.due?'Frist: '+row.due:null));
+      if(row.grade!=null)item.append(line('Note',String(row.grade)));
+      if(!['confirmed','excluded'].includes(row.status)){
+        const grade=numericInput(row.grade??'',1,6,.1);
+        const tools=add(el('div','controls'),label('Note (1–6)',grade),
+          button('Note melden',()=>this.action('report_grade',{id:row.id,grade:Number(grade.value)})));
+        if(d.admin)add(tools,
+          button('Bestätigen',()=>this.action('confirm_grade',{id:row.id,grade:Number(grade.value)}),'primary'),
+          button('Zurückgegeben',()=>this.action('grade_returned',{id:row.id})),
+          button('Noch nicht zurück',()=>this.action('grade_waiting',{id:row.id})),
+          button('Nicht benotet',()=>this.action('grade_excluded',{id:row.id})));
+        item.append(tools);
+      }
+      c.append(item);
+    }
+    if(!d.fulfillment?.grades?.length)c.append(empty('Keine Notenrückmeldungen offen oder erfasst.'));
+    root.append(c);
+  }
+  reviewForm(row,sample){
+    const result=select(REVIEW,'confirmed');
+    const reason=input('text','','Begründung / Beobachtung');
+    reason.maxLength=240;
+    const mastery=select([['unchecked','Nicht geprüft'],['secure','Sicher'],['practice','Üben'],['help','Hilfe nötig']],'unchecked');
+    return add(el('div','controls'),label('Aufgabenerfüllung',result),label('Begründung',reason),
+      sample?label('Verständnis',mastery):null,
+      button('Speichern',()=>this.action(sample?'check_result':'parent_review',
+        {id:row.id,result:result.value,reason:reason.value,...(sample?{mastery:mastery.value}:{})})));
+  }
+  controls(root,d){
+    if(!d.admin)return;
+    const c=card('Elternstichproben');
+    const checks=d.fulfillment?.checks||[];
+    for(const row of checks){
+      const item=card(row.title);
+      item.append(empty(row.requested+' · '+(row.status==='pending'?'Offene Kontrolle':STATUS[row.result]||row.result)));
+      if(row.status==='pending')item.append(this.reviewForm(row,true));
+      c.append(item);
+    }
+    if(!checks.length)c.append(empty('Noch keine Stichprobe ausgewählt.'));
+    const review=card('Aufgabennachweise überprüfen');
+    for(const row of d.fulfillment?.rows||[]){
+      const item=card(row.title);
+      add(item,empty(`${PARTS[row.category]} · ${row.due} · ${STATUS[row.status]}`),
+        row.review?empty('Elternbewertung: '+row.review.result+' · '+row.review.reason):null,this.reviewForm(row,false));
+      review.append(item);
+    }
+    add(root,c,review);
+  }
   screen(root,d){
     const s=d.screen_time;
     const c=card('Freie Bildschirmzeit · Vorwoche');
-    add(c,el('div','metric',percent(s.weekly?.percent)),empty(s.enabled?'Automatische Übertragung an Family Link aktiv.':'Automatische Übertragung deaktiviert.'));
+    add(c,el('div','metric',percent(s.weekly?.percent)),empty(s.enabled?'Übertragung an Family Link aktiv.':'Übertragung deaktiviert.'),
+      empty(s.mode==='combined'?'Gesamterfüllung – Freigabe durch Eltern erforderlich.':'Berechnung aus phase6.'));
     if(s.weekly)add(c,el('div','muted',`${s.weekly.week_start} – ${s.weekly.week_end}`),bar(s.weekly.percent));
-    else c.append(empty('Kein vollständiger Wochenfortschritt verfügbar. Limits werden nicht verändert.'));
+    if(s.weekly?.pending_checks)c.append(empty('Offene Elternstichproben: '+s.weekly.pending_checks));
+    if(s.weekly?.percent==null)c.append(empty('Kein vollständiger Wochenfortschritt verfügbar. Limits werden nicht verändert.'));
+    const overview=card('Aufgabenerfüllung · Vorwoche');
+    for(const [key,r] of Object.entries(d.fulfillment?.weekly?.components||{})){
+      overview.append(line(PARTS[key],r.status==='unknown'?'Daten fehlen':r.status==='excluded'?'Nicht relevant':percent(r.percent)+' · Gewicht '+r.weight+' %'));
+    }
+    if(s.can_approve&&d.admin){
+      const value=numericInput(s.weekly.percent,0,100,.1);
+      const reason=input('text','','Pflicht bei Abweichung');
+      reason.maxLength=240;
+      add(c,empty(s.approved?'Freigegeben – Übertragung am Montag ab 05:00 Uhr.':'Bitte Nachweise und Zeitvorschau prüfen.'),
+        add(el('div','controls'),label('Freigabe in %',value),label('Begründung',reason),
+          button('Vorwoche freigeben',()=>this.action('approve_week',{token:s.weekly.token,percent:Number(value.value),reason:reason.value}),'primary')));
+    }
     if(s.days){
       const table=el('table');
       const h=el('tr');
-      for(const a of ['Tag','Grundzeit','Neue Zeit','Status'])h.append(el('th','',a));
+      for(const a of ['Tag','Grundzeit','Neue Zeit','Übertragen'])h.append(el('th','',a));
       table.append(h);
       for(const r of s.days){
         const tr=el('tr');
-        for(const v of [WEEKDAYS[r.day],minute(r.base),minute(r.minutes),s.receipt?.days?.[r.day]?.status==='confirmed'?'Bestätigt':s.receipt?.days?.[r.day]?.status||'—'])tr.append(el('td','',v));
+        const receipt=s.receipt?.days?.[r.day];
+        for(const v of [WEEKDAYS[r.day],minute(r.base),minute(r.minutes),receipt?.status==='confirmed'?minute(receipt.minutes):receipt?.status||'—'])tr.append(el('td','',v));
         table.append(tr);
       }
       c.append(add(el('div','tablewrap'),table));
     }
-    root.append(c);
+    add(root,c,overview);
   }
   settings(root,d){
-    const c=card('Integration konfigurieren');
-    add(c,line('phase6',d.phase6_connected?'Verbunden':'Nicht verbunden'),line('Family Link',d.screen_time.enabled?'Aktiv':'Deaktiviert'),empty('Kinder, Datenquellen, Benachrichtigungen, phase6, Bildschirmzeit und Zugriffsrechte werden in den Integrationsoptionen eingestellt.'));
-    const link=el('a','','Zu Geräte & Dienste');
-    link.href='/config/integrations';
-    add(c,link);
+    if(!d.admin)return;
+    const settings=d.settings||{};
+    const c=card('Datenquellen & Benutzer');
+    add(c,line('phase6',d.phase6_connected?'Verbunden':'Nicht verbunden'),empty('Schulquelle, Lernprofil, Home-Assistant-Benutzer und Push-Ziele in den Integrationsoptionen zuordnen.'));
+    const link=el('a','','Zu Geräte & Dienste');link.href='/config/integrations';c.append(link);root.append(c);
+    if(!settings.advanced)return;
+    this.learningSettings(root,settings);
+    this.screenSettings(root,settings);
+    this.notificationSettings(root,settings);
+    this.signalSettings(root,settings);
+  }
+  learningSettings(root,settings){
+    const cfg=settings.advanced,p=settings.profile;
+    const c=card('Lernbudget & Aufgabenerfüllung');
+    const school=select([['unknown','Unbekannt'],['primary','Grundschule'],['basic','Haupt- / Werkrealschule'],['intermediate','Realschule'],['community','Gemeinschaftsschule'],['gymnasium','Gymnasium'],['vocational_gymnasium','Berufliches Gymnasium'],['other','Andere']],p.school_type??'unknown');
+    const level=select([['auto','Automatisch'],['G','G'],['M','M'],['E','E'],['primary','Grundschule'],['upper','Oberstufe']],p.education_level??'auto');
+    const year=numericInput(p.grade_year??0,0,13),override=numericInput(p.budget_override??0,0,180);
+    const strategy=select([['flexible','Flexibel'],['strict','Strikt']],p.budget_strategy??'flexible');
+    const rest=select([['auto','Automatisch'],['saturday','Samstag'],['sunday','Sonntag'],['none','Kein fester Ruhetag']],p.rest_day??'auto');
+    const subjects=el('textarea');subjects.value=p.subject_levels_text||'';subjects.rows=3;
+    const adaptive=toggle(cfg.adaptive_budget),mode=select([['phase6','Nur phase6'],['combined','Gesamterfüllung mit Elternfreigabe']],cfg.mode);
+    const weights={};
+    const weightForm=el('div','controls');
+    for(const [k,v] of Object.entries(cfg.weights)){weights[k]=numericInput(v,0,100);weightForm.append(label(PARTS[k]+' %',weights[k]));}
+    const samples=numericInput(cfg.samples,0,5),remind=toggle(cfg.grade_reminders),child=numericInput(cfg.child_reminder_days,1,30),parent=numericInput(cfg.parent_reminder_days,1,60),grace=numericInput(cfg.grade_grace_days,1,30),report=toggle(cfg.weekly_report);
+    const exceptions=el('textarea');exceptions.rows=3;exceptions.value=cfg.exceptions.map(x=>[x.start,x.end,x.kind].join(';')).join('\n');
+    add(c,add(el('div','controls'),label('Schulform',school),label('Niveau',level),label('Klasse (0 = automatisch)',year),label('Minuten-Vorgabe (0 = automatisch)',override),label('Budgetstrategie',strategy),label('Ruhetag',rest),label('Fachniveau (z. B. Mathe=E)',subjects),label('Automatisches Budget',adaptive),label('Bildschirmzeit-Modell',mode)),
+      empty('Gewichte zusammen 100 %. Nicht relevante Kategorien werden herausgerechnet; unklare Daten blockieren die Freigabe.'),
+      weightForm,add(el('div','controls'),label('Stichproben pro Woche',samples),label('Notenerinnerungen',remind),label('Kind nach Tagen',child),label('Eltern nach Tagen',parent),label('Frist nach Rückgabe (Tage)',grace),label('Wochenbericht an Eltern',report),label('Ausnahmen: Start;Ende;holiday/illness/excused',exceptions)),
+      button('Lerneinstellungen speichern',()=>this.action('save_settings',{
+        school_type:school.value,education_level:level.value,grade_year:Number(year.value),budget_override:Number(override.value),budget_strategy:strategy.value,rest_day:rest.value,subject_levels_text:subjects.value,
+        advanced:{mode:mode.value,weights:Object.fromEntries(Object.entries(weights).map(([k,v])=>[k,Number(v.value)])),samples:Number(samples.value),grade_reminders:remind.checked,child_reminder_days:Number(child.value),parent_reminder_days:Number(parent.value),grade_grace_days:Number(grace.value),weekly_report:report.checked,adaptive_budget:adaptive.checked,exceptions:exceptions.value.split('\n').filter(x=>x.trim()).map(x=>{const [start,end,kind]=x.split(';').map(v=>v.trim());return {start,end,kind};})}
+      }),'primary'));
+    root.append(c);
+  }
+  screenSettings(root,settings){
+    const c=card('Family Link · Freie Bildschirmzeit'),s=settings.screen||{};
+    const enabled=toggle(s.enabled),confirm=toggle(false),low=numericInput(s.minimum??0,0,1440,5),high=numericInput(s.maximum??1440,0,1440,5);
+    const targets={},bases={};
+    c.append(label('Automatische Übertragung',enabled));
+    for(const [d,title] of Object.entries(WEEKDAYS)){
+      targets[d]=input('text',s.targets?.[d]||'','number.…');bases[d]=numericInput(s.bases?.[d]??0,0,1440);
+      c.append(add(el('div','controls'),label(title+' · Entität',targets[d]),label('Grundzeit (min)',bases[d])));
+    }
+    add(c,add(el('div','controls'),label('Minimum',low),label('Maximum',high),label('Ich bestätige sieben freie Bildschirmzeit-Entitäten in Minuten',confirm)),
+      button('Bildschirmzeit speichern',()=>this.action('save_screen',{enabled:enabled.checked,targets:Object.fromEntries(Object.entries(targets).map(([k,v])=>[k,v.value])),bases:Object.fromEntries(Object.entries(bases).map(([k,v])=>[k,Number(v.value)])),minimum:Number(low.value),maximum:Number(high.value),confirm_minutes:confirm.checked}),'primary'));
+    root.append(c);
+  }
+  signalSettings(root,settings){
+    const c=card('Signal · Persönliche Benachrichtigungen');
+    const modes=[['app','Companion App'],['signal','Signal'],['both','Beide']];
+    const cfg=settings.signal||{},family=settings.signal_parents||{};
+    const channel=select(modes,cfg.mode||'app');
+    const phone=input('tel',cfg.phone||'','+49…');
+    phone.autocomplete='off';
+    phone.maxLength=40;
+    const parents=el('textarea');
+    parents.rows=3;
+    parents.value=(family.phones||[]).join('\n');
+    const parentChannel=select(modes,family.mode||'app');
+    add(c,empty(settings.signal_available?'Signal-Dienst verfügbar.':'Signal-Dienst notify.signal nicht verfügbar.'),
+      empty('Signal versendet Textnachrichten; interaktive Lernfeedback-Schaltflächen benötigen die Companion App. Bei Signal-only sind diese App-Abfragen pausiert.'),
+      add(el('div','controls'),label('Kanal für dieses Kind',channel),label('Signal-Telefonnummer',phone)),
+      button('Signal für Kind speichern',()=>this.action('save_signal',{mode:channel.value,phone:phone.value}),'primary'),
+      button('Testnachricht an Kind',()=>this.action('test_signal',{recipient:'child'})),
+      empty('Eltern · gemeinsame Einstellungen'),
+      add(el('div','controls'),label('Kanal für Eltern',parentChannel),label('Internationale Telefonnummern, je Zeile eine',parents)),
+      button('Signal für Eltern speichern',()=>this.action('save_signal_parents',{mode:parentChannel.value,phones:parents.value.split('\n').map(v=>v.trim()).filter(Boolean)}),'primary'),
+      button('Testnachrichten an Eltern',()=>this.action('test_signal',{recipient:'parents'})),
+      empty('Testnachrichten verwenden ausschließlich bereits gespeicherte und aktivierte Empfänger (höchstens eine je Minute).'));
+    root.append(c);
+  }
+
+  notificationSettings(root,settings){
+    const c=card('Benachrichtigungen für die Familie');
+    const names={exam_reminders:'Prüfungserinnerungen',remind_children:'Kinder erinnern',remind_parents:'Eltern erinnern',after_school_summary:'Nachmittagsübersicht',evening_children:'Abends an Kinder',evening_parents:'Abends an Eltern',positive_summary:'Positive Rückmeldung',reminder_days:'Erinnerungstage',reminder_time:'Erinnerungszeit',evening_time:'Abendzeit'};
+    const fields={};
+    for(const [k,v] of Object.entries(settings.notifications||{})){
+      fields[k]=typeof v==='boolean'?toggle(v):input('text',v);
+      c.append(label(names[k]||k,fields[k]));
+    }
+    c.append(button('Benachrichtigungen speichern',()=>this.action('save_notifications',{notifications:Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.type==='checkbox'?v.checked:v.value]))}),'primary'));
     root.append(c);
   }
 }
