@@ -4,9 +4,11 @@ The ledger is saved before creation. On ambiguous creation results no
 blind retry is made before confirmation. Every destructive action re-reads the exact UID and ownership evidence.
 """
 from datetime import date, datetime
+from copy import deepcopy
 from .const import MARKER
 from .models import DataError
 from .journal.core import sync_records
+from .fulfillment import learning_observation, retire_learning
 
 
 class TaskSync:
@@ -98,6 +100,16 @@ class TaskSync:
                     record["minutes"] = max(record["minutes"],proposal["minutes"])
                     record.pop("pending_update",None)
                 if item["status"] == "completed":
+                    claim=self.state.get('task_completion_attempts',{}).get(key)
+                    if claim and claim.get('uid')==item['uid']:
+                        if claim.get('day')==today.isoformat():
+                            record['verified_completion']=True
+                            if claim.get('seconds') is not None:
+                                record['actual_seconds']=claim['seconds']
+                        self.state['task_completion_attempts'].pop(key,None)
+                        if self.state.get('study_timer',{}).get('record')==key:
+                            self.state.pop('study_timer',None)
+                        changed=True
                     if not record.get("completed_on"):
                         # A newly observed completion without a timestamp is
                         # charged today, including a late completion. This
@@ -118,6 +130,8 @@ class TaskSync:
                 else:
                     record.pop("completed_on",None)
                     record.pop("completed_at",None)
+                    record.pop("actual_seconds",None)
+                    record.pop("verified_completion",None)
                 record.pop("dismissed",None)
             elif record.get("uid") and not record.get("completed_on"):
                 # A user-deleted item is not blindly recreated.
@@ -125,6 +139,10 @@ class TaskSync:
                 record.pop("pending_update",None)
             changed |= previous != record
         changed = sync_records(self.state,today) or changed
+        # The fulfillment ledger is source scoped and reconciled with observed tasks.
+        previous_ledger = deepcopy(self.state.get('fulfillment'))
+        learning_observation(self.profile,self.state,self.records,today)
+        changed = changed or previous_ledger != self.state.get('fulfillment')
         if changed:
             await self.store.save()
         # Only legacy/temporarily marked records need the extra remote write.
@@ -208,7 +226,7 @@ class TaskSync:
                 await self.store.save()
                 await self.hide_marker(key,confirmed)
 
-    async def delete(self,key,open_only=False):
+    async def delete(self,key,open_only=False,today=None):
         record = self.records[key]
         if record["target"] != self.target:
             return
@@ -222,6 +240,8 @@ class TaskSync:
         # An unconfirmed write can appear later; retain its ledger if no UID.
         elif record.get("attempted") and not record.get("uid"):
             return
+        if item and item["status"] == "needs_action":
+            retire_learning(self.profile,self.state,key,record,today)
         del self.records[key]
         await self.store.save()
 

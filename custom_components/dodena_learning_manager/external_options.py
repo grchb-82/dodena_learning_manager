@@ -5,6 +5,7 @@ import voluptuous as vol
 from homeassistant.helpers import selector
 from .providers.phase6 import choices, collection_key, valid_id
 from .providers.screen_time import DAYS, valid_config, shared_targets, number_target, adjusted
+from .fulfillment import options
 
 
 def _choice(options):
@@ -50,7 +51,8 @@ class ExternalOptionsMixin:
             selected = user_input.get('source','')
             if not selected:
                 profile.pop('phase6',None)
-                profile.pop('screen_time',None)
+                if options(profile)['mode']!='combined':
+                    profile.pop('screen_time',None)
                 return self._finish_external()
             if selected == old and selected not in available:
                 return self._finish_external()
@@ -70,7 +72,8 @@ class ExternalOptionsMixin:
         if index >= len(self._phase6_books):
             previous = self._external_child.get('phase6',{})
             if any(previous.get(k) != self._phase6_config[k] for k in ('entry_id','learner_id')):
-                self._external_child.pop('screen_time',None)
+                if options(self._external_child)['mode']!='combined':
+                    self._external_child.pop('screen_time',None)
             self._external_child['phase6'] = self._phase6_config
             return self._finish_external()
         book = self._phase6_books[index]
@@ -105,7 +108,7 @@ class ExternalOptionsMixin:
                       'bases':{d:user_input.get('base_'+d,0) for d in DAYS},
                       'minimum':user_input.get('minimum',0),'maximum':user_input.get('maximum',1440)}
             potential = {**profile,'screen_time':config}
-            if (not profile.get('phase6') or not valid_config(config) or shared_targets(self._data['children'],potential)
+            if ((not profile.get('phase6') and options(profile)['mode']!='combined') or not valid_config(config) or shared_targets(self._data['children'],potential)
                     or not user_input.get('confirm_minutes') or any(not all(number_target(self.hass.states.get(config['targets'][d]),
                         adjusted(config['bases'][d],percent,config['minimum'],config['maximum'])) for percent in (0,100)) for d in DAYS)):
                 errors['base'] = 'invalid_screen_time'

@@ -1,6 +1,7 @@
 """Conservative, configurable planning heuristics, not clinical or school rules."""
 from dataclasses import dataclass
 from datetime import timedelta
+from statistics import median
 from .budget import age_band, school_periods
 from ..grades.book import match_subject, subject_key
 from .preparation import context_for, decide
@@ -45,6 +46,28 @@ def needs_homework_source(profile):
     return profile.get("homework_model", "home") != "school"
 
 
+def measured_refinement(profile,state,today):
+    """Optional conservative five-minute reduction with adequate observations."""
+    if not profile.get('advanced',{}).get('adaptive_budget') or profile.get('budget_override'):
+        return 0
+    cutoff=(today-timedelta(days=90)).isoformat()
+    rows=[r for r in state.get('journal',{}).get('activities',{}).values()
+          if r.get('source')=='managed' and r.get('status')=='completed'
+          and cutoff<=r.get('completed_on','')<=today.isoformat()
+          and type(r.get('actual_minutes')) in (int,float) and r['actual_minutes']>0
+          and type(r.get('estimated_minutes')) in (int,float) and r['estimated_minutes']>0]
+    book=state.get('grade_book',{})
+    targets=book.get('targets',{})
+    grades=[g for g in book.get('grades',{}).values() if g.get('kind')=='exam'
+            and cutoff<=g.get('date','')<=today.isoformat() and g.get('subject') in targets]
+    if len(rows)<6 or len(grades)<3:
+        return 0
+    if median(r['actual_minutes']/r['estimated_minutes'] for r in rows)<=.8 and all(
+            g['grade']<=targets[g['subject']] for g in grades):
+        return -5
+    return 0
+
+
 def day_plan(profile, today, lessons, tz, active, state):
     band = age_band(profile.get("birthday"), profile.get("age_band", "13-15"), today)
     periods = school_periods(lessons, today, tz)
@@ -71,6 +94,12 @@ def day_plan(profile, today, lessons, tz, active, state):
     long = school_minutes > 360 or late or (profile.get("school_model") == "full" and today.weekday() < 5)
     if long and today.weekday() < 5:
         guide = min(guide, values[2])
+    # School/education level can reduce a guide, never exceed the age/load cap.
+    school=profile.get("school_type","unknown")
+    level=profile.get("education_level","auto")
+    factor=min({"primary":.75,"basic":.85,"intermediate":.95}.get(school,1.0),
+               {"primary":.75,"G":.85,"M":.95}.get(level,1.0))
+    guide=min(guide, round(guide*factor))
     baseline = guide
     override = int(profile.get("budget_override", 0))
     if override:
@@ -79,7 +108,7 @@ def day_plan(profile, today, lessons, tz, active, state):
     flexible = profile.get("budget_strategy", "flexible") == "flexible" and near and not long and today.weekday() != 6
     # The override scales the desired allowance; even a large legacy override
     # cannot bypass the age/day-specific overload guard.
-    guide = min(guide, baseline)
+    guide = max(0, min(guide, baseline)+measured_refinement(profile,state,today))
     ceiling = min(guide + (extra if flexible else 0), baseline + (extra if flexible else 0))
     rest_setting = profile.get("rest_day", "auto")
     history = state.get("learning_days", {})
@@ -87,6 +116,11 @@ def day_plan(profile, today, lessons, tz, active, state):
             or (rest_setting == "sunday" and today.weekday() == 6)
             or (rest_setting == "auto" and today.weekday() == 6 and all(
                 history.get((today-timedelta(days=i)).isoformat()) for i in range(1, 7))))
+    # Local import avoids a dependency loop with the fulfillment ledger.
+    from ..fulfillment import excused
+    if excused(profile,today):
+        guide=ceiling=0
+        rest=True
     return DayPlan(band, guide, ceiling, session_cap, task_cap, school_minutes, fallback, rest)
 
 

@@ -1,10 +1,10 @@
 # Commit title
 
-fix: reconcile homework deadlines and add Signal notifications (v0.2.1)
+fix: restore missing MATHEMARCH workflow modules and startup compatibility (v0.2.1.1)
 
 ## Commit body
 
-- Reconcile inferred homework deadlines during regular obligation refreshes, including personal copies created after daily planning.
-- Extend timetable lookup and improve matching and deadline-sync diagnostics.
-- Add configurable Signal and Companion App delivery for individual learners and parents.
-- Protect recipient configuration and use independent per-channel notification receipts and saved-recipient test messages.
+- Restore the missing fulfillment, grade reporting, study timer and weekly preview modules for installations that skipped the v0.2.0 update.
+- Reconcile journal effort accounting, task ownership, planning, phase6 and Family Link approval interfaces.
+- Restore fulfillment sensor translations and retain existing learning records and configuration.
+- Protect completion reconciliation, recipient isolation and parent-controlled grade and screen-time decisions.

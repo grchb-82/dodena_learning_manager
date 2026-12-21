@@ -116,7 +116,7 @@ def build_snapshot(manager,user,msg,today):
             'planning_status':diagnostic.get('status') if plan else None,'phase6':{k:deepcopy(v) for k,v in phase6.items() if k != 'binding'},
             'phase6_connected':bool(phase6_binding(profile)), 'screen_time':screen_info,
             'fulfillment':{'weekly':composite,'rows':rows[:200],'grades':grades[:100],'checks':checks[:100]},
-            'study_timer':deepcopy(state.get('study_timer')),
+            'study_timer':{k:state['study_timer'].get(k) for k in ('record','seconds','running_since')} if state.get('study_timer') else None,
             'preview':deepcopy(state.get('preview',{})) if state.get('preview',{}).get('date')==iso else {},
             'settings':deepcopy(admin_settings) if user.is_admin else {}}
 

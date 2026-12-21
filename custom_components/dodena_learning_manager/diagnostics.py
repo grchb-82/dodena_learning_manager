@@ -10,7 +10,8 @@ from .task_sync import TaskSync
 from .planning.pedagogy import LIMITS
 from .planning.preparation import decide, report
 from .feedback.history import latest_for
-from .journal.core import snapshot, reconcile_manual_effort, records_for
+from .journal.core import snapshot, reconcile_manual_effort, records_for, managed_effort
+from .fulfillment import cover
 from .journal.planning import assess as assess_journal
 from .providers.phase6 import reconcile_effort as reconcile_phase6_effort
 
@@ -152,7 +153,7 @@ async def run_plan(manager, profile, now, trigger, lessons=None, long_day=None, 
             result.update(counts)
             if state.get("spent_day") == now.date().isoformat():
                 spent = state.setdefault("spent_sessions", {})
-                spent.update({k:r["minutes"] for k,r in sync.records.items()
+                spent.update({k:managed_effort(r) for k,r in sync.records.items()
                               if r.get("completed_on") == now.date().isoformat()})
                 reconcile_manual_effort(spent, state, now.date())
                 reconcile_phase6_effort(spent, state, now.date())
@@ -172,6 +173,10 @@ async def run_plan(manager, profile, now, trigger, lessons=None, long_day=None, 
     diag.update(status="partial" if partial else "ok",reason=result["planning_reason"],result=dict(result),
                 progress_at=stamp,progress_stale=False)
     diag["last_status"][trigger] = diag["status"]
+    if not partial:
+        cover(profile,state,now.date(),"plan")
+    else:
+        state.get("fulfillment",{}).get("coverage",{}).get(now.date().isoformat(),{}).pop("plan",None)
     await manager.store.save()
     await activity(manager,profile,"Lernplanung abgeschlossen: " + diag["status"] + " / " + diag["reason"])
     return result
@@ -213,7 +218,7 @@ async def refresh_progress(manager,profile,now,items=None):
             counts["exam_preparation"] = preparation_snapshot(
                 profile,state,now.date(),result["exam_preparation"],by_exam,unconfirmed)
         spent = dict(state.get("spent_sessions",{})) if state.get("spent_day") == today else {}
-        spent.update({k:r["minutes"] for k,r in sync.records.items() if r.get("completed_on") == today})
+        spent.update({k:managed_effort(r) for k,r in sync.records.items() if r.get("completed_on") == today})
         reconcile_manual_effort(spent, state, now.date())
         reconcile_phase6_effort(spent, state, now.date())
         counts["completed_minutes"] = sum(spent.values())

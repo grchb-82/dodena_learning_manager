@@ -68,7 +68,9 @@ async def apply_week(manager, profile, now):
     config = profile.get('screen_time',{})
     if not valid_config(config):
         return
-    if not profile.get('phase6') or shared_targets(manager.config['children'],profile):
+    from ..fulfillment import options, weekly
+    combined=options(profile)["mode"]=="combined"
+    if (not combined and not profile.get("phase6")) or shared_targets(manager.config["children"],profile):
         return
     state = manager.store.child(profile)
     # After Monday, only observe an outstanding week's confirmed remote values.
@@ -90,8 +92,15 @@ async def apply_week(manager, profile, now):
     week = phase6.get('weekly')
     start = now.date()-timedelta(days=7)
     end = now.date()-timedelta(days=1)
-    if (phase6.get('status') != 'available' or phase6.get('date') != now.date().isoformat()
-            or not week or week.get('week_start') != start.isoformat() or week.get('week_end') != end.isoformat()):
+    if combined:
+        report=weekly(profile,state,now.date())
+        approval=state.get('fulfillment',{}).get('approval',{})
+        if not report['complete'] or approval.get('token')!=report['token'] or approval.get('date')!=now.date().isoformat():
+            return
+        week={**report,'percent':approval.get('percent')}
+    elif phase6.get('status')!='available' or phase6.get('date')!=now.date().isoformat():
+        return
+    if not week or week.get('week_start')!=start.isoformat() or week.get('week_end')!=end.isoformat():
         return
     try:
         values = {d:adjusted(config['bases'][d],week['percent'],config.get('minimum',0),config.get('maximum',1440)) for d in DAYS}

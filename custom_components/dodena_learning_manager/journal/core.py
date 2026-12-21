@@ -1,5 +1,6 @@
 """Local learning journal. Observations are evidence, not measurements of mastery."""
 from datetime import date, timedelta
+from math import ceil, isfinite
 from ..models import digest
 
 RETENTION_DAYS = 730
@@ -13,6 +14,14 @@ def data_for(state):
 
 def exam_id(context):
     return digest(context['exam_key'], context['scope'])
+
+
+def managed_effort(record):
+    """Charge measured effort when available; retain estimates for legacy records."""
+    seconds = record.get('actual_seconds')
+    if type(seconds) in (int, float) and isfinite(seconds) and 0 <= seconds <= 43200:
+        return ceil(seconds / 60)
+    return record['minutes']
 
 
 def sync_records(state, today):
@@ -39,11 +48,15 @@ def sync_records(state, today):
         row = {**(old or {}), 'source':'managed', 'status':'completed',
                'exam':record['exam'], 'scope':record.get('scope'),
                'exam_day':record['exam_day'], 'completed_on':record['completed_on'],
-               'phase':record['phase'], 'minutes':record['minutes'],
+               'phase':record['phase'], 'minutes':managed_effort(record),
                'completion_revision':record.get('completion_revision'),
-               'estimated_minutes':record['minutes'], 'actual_minutes':None,
+               'estimated_minutes':record['minutes'], 'actual_minutes':(round(record['actual_seconds']/60,2) if type(record.get('actual_seconds')) in (int,float) and 0 <= record['actual_seconds'] <= 43200 else None),
                'title':record['title'], 'completed_at':record.get('completed_at'), 'method':record.get('method'),
                'goal':record.get('goal'), 'subject':record.get('subject')}
+        if row['actual_minutes'] is not None:
+            row['actual_seconds'] = record['actual_seconds']
+        else:
+            row.pop('actual_seconds', None)
         if old and (old.get('completed_on') != row['completed_on'] or old.get('completion_revision') != row['completion_revision']):
             row.pop('feedback', None)
         if row != old:

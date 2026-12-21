@@ -614,6 +614,9 @@
       "phase6_cards_planned": {
         "name": "phase6 geplante Karten"
       },
+      "fulfillment_weekly": {
+        "name": "Wöchentlicher Erfüllungsgrad"
+      },
       "phase6_weekly_progress": {
         "name": "phase6 Wochenfortschritt"
       },

@@ -104,6 +104,18 @@ def weekly_result(snapshot, learner, today):
             'target_cards':target, 'credited_cards':credited}
 
 
+def verified_empty_week(snapshot, learner, today):
+    """Distinguish a verified zero-target week from missing activity coverage."""
+    start=today-timedelta(days=today.weekday()+7)
+    week=learner.get('previous_week')
+    return (snapshot.get('week_start')==start.isoformat()
+            and snapshot.get('week_end')==(start+timedelta(days=6)).isoformat()
+            and isinstance(week,dict) and week.get('coverage_complete') is True
+            and type(week.get('target_cards')) is int and week['target_cards']==0
+            and type(week.get('credited_cards')) is int and week['credited_cards']==0
+            and (week.get('percent') is None or (type(week['percent']) in (int,float) and week['percent']==0)))
+
+
 def import_snapshot(profile, state, snapshot, today):
     """Validate all selected rows before committing a detached, cumulative import."""
     config = binding(profile)
@@ -191,7 +203,9 @@ def import_snapshot(profile, state, snapshot, today):
     return {'status':'available','date':today.isoformat(),'observed_at':snapshot.get('observed_at'),
             'binding':identity(config),
             'today_coverage_complete':bool(books) and covered_today == len(books),
-            'weekly':weekly_result(snapshot,learner,today) if books else None,'recommendations':recommendations,'plan':plan}
+            'weekly':weekly_result(snapshot,learner,today) if books else None,
+            'weekly_empty':bool(books) and verified_empty_week(snapshot,learner,today),
+            'recommendations':recommendations,'plan':plan}
 
 
 async def refresh(manager, profile, now):
