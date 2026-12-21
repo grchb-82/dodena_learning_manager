@@ -1,492 +1,583 @@
-# DODENA MATHEMARCH
+# DODENA KATHARCH
 
-Local, rule-based learning planning for Home Assistant. The integration uses existing school calendars, homework sources, personal To-do lists and notification targets. It creates per-child budget and planning diagnostics sensors, planning buttons and optional grade and feedback sensors, supports scheduled family summaries, opt-in exam reminders and actionable learner feedback, but creates no helpers and does not access school accounts directly.
+Version **0.2.1 – Raumzugang, NFC und Kartenansicht**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
-## Installation
+## KATHARCH in der Home-Assistant-Seitenleiste
 
-Target platform: Home Assistant Core 2025.12 or newer. Install the WebUntis and/or Schulmanager Online integrations and configure a writable personal To-do list for each child. Local To-do is a suitable choice.
+Nach Installation und Neustart von Home Assistant erscheint **DODENA KATHARCH** mit Roboter-Symbol in der Seitenleiste. Das native Panel ist über `/dodena-katharch` erreichbar; eine zusätzliche Lovelace-Ressource oder YAML-Konfiguration ist dafür nicht nötig. Es übernimmt die Sprache (Deutsch oder Englisch) und das helle bzw. dunkle Design von Home Assistant.
 
-**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.2.1`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
+- **Übersicht:** Raumanzahl, wartende Aufträge, tatsächlich gerade gereinigte Räume, durch Türkontakte gesperrte Aufträge sowie laufende Sammelaufträge und Prüftermine.
+- **Räume:** Raumstatus, Türfreigabe, Fälligkeit, letzte bestätigte Reinigung und Wartegründe. Administratoren können über die vorhandenen Dienste Reinigung anfordern, eine Sofortreinigung vormerken und wartende Anfragen stornieren. Sofortanforderung und Stornierung müssen bestätigt werden. Über **Türfreigabe und NFC** können Türkontakte und beide Tag-IDs direkt pro Raum gespeichert werden.
+- **Karte:** Live- und gespeicherte Dreame-Karten mit eindeutig zugeordneten Raumstatusmarkern.
+- **Reinigungsplanung:** die interaktive Zeitachse mit Raumdetails.
+- **Wartung:** Roboterzustand, Wartungshinweise, Austauschbedarf und geschätzte Reinigungsmittelfüllstände, soweit Daten vorhanden sind.
+- **Einstellungen:** Zugang zur Integrationsübersicht für Administratoren. Dort auf das Zahnrad neben dem Eintrag unter **Dienste** klicken, um den nativen Konfigurationsdialog zu öffnen, einschließlich **Türfreigabe je Raum**.
 
-**Manual installation:** Copy `custom_components/dodena_learning_manager` to the Home Assistant configuration directory under `custom_components/`, then restart.
+Das Panel verwendet die Daten des vorhandenen Reinigungsplanungssensors. Die Auftragsverwaltung und alle Sicherheitsfreigaben bleiben serverseitig. Auch eine über das Panel vorgemerkte Sofortreinigung startet nicht, solange ein erforderlicher Türkontakt keine offene Tür bestätigt. Wird der Planungssensor umbenannt, kann das Panel eine eindeutig erkannte Planung lesend anzeigen; für Aktionen die Integration neu laden.
 
-Go to **Settings → Devices & services → Add integration → DODENA MATHEMARCH**. Configure the parent devices first, select the school system, then create the first child profile. Open the integration's options to add or edit more children. Enter the child name and optional birthday first, then select sources. Options are available in German and English. Generated task and notification content is German in this release.
+### Aktualisierung auf KATHARCH 0.2.1
 
-## Profile configuration
+Vor dem Update ein Backup erstellen und laufende Aufträge möglichst abschließen. Die Integration nicht löschen: Die technische Domain `dodena_cleaning_manager`, Konfigurations- und Entitätsidentitäten sowie gespeicherte Aufträge bleiben erhalten. Nach dem Neustart den Browser neu laden und gegebenenfalls den Eintrag in der personalisierten HA-Seitenleiste einblenden.
 
-| Field | Meaning |
-|---|---|
-| Name | Child's display name, unique within the family. |
-| Birthday | Optional ISO date (`YYYY-MM-DD`); automatically updates age band. |
-| Age band | Only shown when no birthday is supplied. |
-| School system | WebUntis or Schulmanager Online. |
-| Exam calendar | Original school exam/works calendar, not a copied family calendar. |
-| Timetable calendar | Original lesson calendar. |
-| Homework source | WebUntis sensor with the `homeworks` attribute, or Schulmanager homework To-do list. Not required when the homework model is at school. |
-| Personal To-do | Separate writable list with create, update, delete, due date and description support. |
-| Notification | A `notify.*` entity or existing `notify.mobile_app_*` action; empty disables child push. |
-| Time budget override | Normal short-day time guide in minutes; 0 uses age defaults. Other day types scale proportionally. Overrides may reduce the guide but cannot bypass age/day-specific overload protection. |
-| Deduct homework | Subtract eligible homework effort from the daily learning budget. Default on. Does not disable the homework source or evening summaries. |
-| Maximum homework age | 0, 3, 7, 14 days or `all` (unlimited). Default 7 days; applies even when a personal copy exists. |
-| Include undated homework | Include work without an original school due or recognized listing date. Default off. |
-| Grade planning | Optional: use actual grades and target grades when prioritizing upcoming exams. Default off. |
+## Lovelace-Reinigungsplanung
 
-### School and learning profiles
+Die integrierte Karte `custom:dodena-cleaning-card` zeigt alle konfigurierten Räume auf einer gemeinsamen Zeitachse. Der zentrale Sensor **Reinigungsplanung** liefert die Daten unabhängig von der Sprache und den Entitäts-IDs einzelner Räume. Die Karte liest ausschließlich vorhandene HA-Zustände und sendet keine Reinigungsbefehle.
 
-| Field | Meaning |
-|---|---|
-| School-day model | Automatic, half-day or full-day school. Actual timetable times inform all three modes. |
-| Fallback school/care minutes | 0 = automatic: 360 minutes for a weekday with no lesson data, 480 minutes for full-day. A full-day weekday uses this care-duration floor even if the lesson calendar is shorter. Adjust the floor to match actual care. |
-| Homework model | At home (100% estimate), mixed (configurable percentage, default 50%), or at school (no home homework source required, read or charged). |
-| School type | Primary, basic secondary, intermediate secondary, community school, Gymnasium, vocational Gymnasium, other or unspecified. |
-| Class year | 0 = unspecified, otherwise 1–13. |
-| Educational level | Automatic, primary, G, M, E or upper secondary. Sets learning-method guidance and contributes to the optional bounded budget suggestion. |
-| Subject levels | Optional assignments such as `Mathematik=G; Französisch=E`. Use actual school subjects, G/M/E, separated by semicolons or newlines. An unambiguous subject-specific level overrides the general profile. |
-| Time strategy | Flexible (default) or strict. Strict does not exceed the adjusted guide. Flexible permits bounded additional time for near exams on suitable days. |
-| Weekly rest day | Automatic (Sunday off if sessions were planned or completed on all six previous days), fixed Saturday, fixed Sunday or none. |
-| Session feedback | Optional three-button learner response following completed owned study sessions. Default off. |
-| Workload feedback | Optional evening self-assessment on learning days, default off; frequency defaults to at most three times per week. |
-| Adapt plans from feedback | Default on when feedback is enabled. Re-evaluates study needs immediately after an accepted reply. |
-| Parent help notification | Optional notification when the child explicitly requests help. Default off. |
-| Feedback HA user ID | Optional explicit 32-character hexadecimal user ID. Otherwise the registered Mobile App user is used when available. |
+1. Version 0.2.1 installieren und Home Assistant neu starten.
+2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.1-katharch`, Typ: **JavaScript-Modul**.
+3. Das Dashboard bearbeiten und eine manuelle Karte mit folgendem YAML hinzufügen:
 
-An empty but valid weekday timetable is not proof of a school holiday. The conservative fallback is intentional; a failed calendar read stops planning. A full-day weekday uses the configured care floor because homework supervision and care can be missing from the lesson calendar. School closures or exceptionally shortened care cannot be inferred reliably from missing events alone. In automatic or half-day mode actual shorter lesson spans reduce estimated school load. In full-day mode adjust the care floor when it does not reflect the child's actual schedule.
+```yaml
+type: custom:dodena-cleaning-card
+title: Reinigungsplanung
+past_hours: 72
+future_hours: 48
+sort: urgency
+```
 
-Parent targets are comma-separated notify entity IDs or legacy mobile-app actions. Do not assign a child's device as a parent target. The integration checks exact identifiers and aliases resolved to the same loaded Mobile App registration.
+`past_hours` und `future_hours` steuern den sichtbaren Zeitraum (6–720 Stunden je Richtung). `sort: name` sortiert alphabetisch. Optional lässt sich mit `entity: sensor.<reinigungsplanung>` ein bestimmter Planungssensor auswählen; ohne diese Angabe werden alle verfügbaren DODENA-Planungssensoren automatisch erkannt. Die angezeigten Namen stammen aus der DODENA-Raumkonfiguration. Ein Klick auf einen Raum öffnet weitere Zeitinformationen, darunter separate Saug- und Wischtermine.
 
-## Daily planning
+- Grün: reguläres Intervall; Rot: vergangene Zeit nach der Fälligkeit. Die blaue Linie markiert Jetzt, der weiße/dunkle Punkt die letzte bestätigte Reinigung, Gelb die Fälligkeit, Orange die früheste mögliche Sammelprüfung. Markierungen außerhalb des sichtbaren Bereichs werden am Rand gestrichelt dargestellt.
+- Status und Intervall werden unabhängig angezeigt. Ein wartender Raum kann gleichzeitig überfällig sein. Ein aktiver Auftrag bezeichnet eine Reservierung, nicht zwingend eine physische Reinigung dieses Raums. Fehlende Zeitstempel werden nicht als erfolgreiche Reinigung interpretiert.
+- Die Prognose ist keine verbindliche Buchung; Roboterverfügbarkeit und Sammelregeln können einen Start verschieben. Bei getrennten Intervallen zeigt der Balken das zuerst fällige Intervall; nach einer Stornierung kann dessen Beginn vom letzten Reinigungstermin abweichen. Bei fehlender Historie ist ein aktiviertes Intervall sofort fällig, ohne erfundenen Zeitstempel.
+- Der Planungssensor veröffentlicht seine Live-Daten bei den regulären Statusaktualisierungen. Die umfangreichen Raumattribute werden nicht im Recorder aufgezeichnet. Die Jetzt-Linie und Überfälligkeit aktualisieren sich im Browser minütlich.
+- `waiting_for_terminal_idle` wird als normale **Abschlussaktivität** angezeigt. Die Abschlussbuchung wartet weiterhin auf die bestehende sichere Freigabe. Die Mopptrocknung ist kein eigener Abschlussfehler. Der Sensor **Letzter historischer Reinigungsfehler** enthält mit `historical` und `current_failure` eine explizite Kennzeichnung.
 
-| Time | Behavior |
-|---|---|
-| 06:30 | Compute each child's study plan. |
-| 30 min after the last lesson (not before 11:00) | Replan, accounting for homework changes and completed work. On days without lessons, replan around 15:30; full-day weekdays after the later of actual lesson end and estimated care end (default around 16:30). Optionally send the child a combined list of confirmed open learning tasks after the afternoon plan. The check runs on a five-minute timer; there is no new automatic learning plan after 18:30. |
-| Every 5 min, 07:00–20:30 | When enabled, observe completion of owned tasks for optional feedback. At 19:00–20:30, eligible workload questions may be sent. Accepted replies can trigger immediate re-evaluation at any time, without adding work. |
-| 18:00 (configurable) | Optional grouped exam reminders for children and parent devices on selected days before exams. |
-| 19:00 (configurable) | Send relevant open school tasks to each child and a combined family summary to parent devices. Optional positive summaries after observed study completions. No push if there is nothing to report. Missing sources can be re-read until 21:00; partial family summaries are allowed after 20:30. |
+Die Ressource wird über die offizielle HTTP-Static-Path-Schnittstelle bereitgestellt. Die Dashboard-Ressourcen werden nicht automatisch bearbeitet. Bei Aktualisierungen die Versionsangabe in der Ressourcen-URL ändern und den Browser neu laden. Falls die Karte nicht gefunden wird, zuerst den HA-Neustart, die Ressourcen-URL und den Planungssensor prüfen.
 
-After a restart, missed planning is caught up within the planning window. Notifications are caught up only within their configured same-day windows. HA's configured time zone is used. There is no midnight job; carryover is resolved during the next planning run. A notification attempt is persisted before delivery; ambiguous or failed sends are not blindly repeated. The afternoon slot is not marked complete while managed task writes or cleanup remain unconfirmed.
+### Dreame-Live-Karte mit Fahrspur
 
-### Preparation phases
+Die folgende manuelle Karte lässt sich neben der Reinigungsplanung einfügen. Die Kamera-ID durch die eigene Live-Kamera ersetzen.
 
-| Days until exam | Phase | Examples |
+```yaml
+type: picture-entity
+entity: camera.robot_map
+name: Reinigungsroute
+show_state: false
+```
+
+In den Dreame-Integrationsoptionen unter **Versteckte Kartenobjekte** den Eintrag **Pfad** abwählen, falls er ausgewählt ist. Während einer Reinigung liefert die Kamera mit dem Suffix `_map` die aktuelle Karte. Die Kameras mit `_map_1` bis `_map_4` zeigen gespeicherte Grundrisse. Fahrspuren früherer Aufträge erscheinen im [Dreame-Reinigungsverlauf](https://dv.tasshack.com/de/guide/map-support/history).
+
+## Reinigungsabschluss und Wiederanlauf
+
+Nach einem HA-Neustart wartet der Abschlussabgleich bis Home Assistant vollständig gestartet ist und anschließend 90 Sekunden auf die Wiederherstellung der Telemetrie. Gespeicherte, bestätigte Segmentbefehle behalten ihre Nachweise; ein fehlender Startnachweis darf nur durch einen neuen eindeutigen Start oder ein passendes Abschlussereignis ergänzt werden. Frischer Verlauf, Karte und Reinigungszähler bleiben erforderlich. Verspätete explizite Segmentergebnisse werden auch bei bereits leerer aktiver Raumliste berücksichtigt. Aktuelle Roboter- oder Stationsfehler werden vom Unterbrechungsgrund des Verlaufs unterschieden.
+
+Ein gemeldeter Moppwechsel erscheint als Stationsaktivität, auch wenn Home Assistant den Roboter als `idle` anzeigt. Nach einem passenden Start und einem neuen Reinigungszähler wartet der Manager auf den Verlauf. Fehlen dort eindeutige Ergebnisse für einzelne Räume, bleiben die betreffenden Räume bis zu passenden Abschlussdaten oder einer manuellen Auflösung reserviert.
+
+Für Aufträge ohne einen solchen Abschlussnachweis setzt die automatische Freigabe mindestens fünf Minuten fortlaufende sichere Dock-Beobachtung und ein Auftragsalter von mindestens 15 Minuten voraus. Zehn Minuten ohne Fortschritt bei der Abschlussprüfung oder in derselben Moppwechselphase können zu einer Warnung führen. Unterbrochene Tankbeobachtungen werden nicht als Kalibrierung verwendet.
+
+## Raumlernen und Ressourcen (v0.1.20)
+
+Unter dem Raumstatus der Cleaning-Plan-Karte erscheinen die gelernte Reinigungsfläche und die geschätzte Reinigungsdauer. Beim Aufklappen stehen die hinterlegte Fläche, getrennte Dauern nach Reinigungsmodus, Stichprobenzahl und letzter Lernzeitpunkt. Solange keine geeignete Stichprobe vorliegt, erscheint „Lernphase“. Die hinterlegte Fläche wird nicht überschrieben.
+
+Das Lernmodell speichert bis zu zwölf aktuelle Messungen je Kombination aus Roboter, Karte, Segment, Reinigungsmodus und konfiguriertem Profil. Es nutzt den Median. Eindeutige erfolgreiche Einzelraumhistorien können auch dann eine Flächenmessung liefern, wenn die Reinigungsdauer oder der übernommene Modus nicht verfügbar ist. Die Dauer wird nur bei passendem Modus und Profil angezeigt. Sammelaufträge nutzen getrennte Flächen- und Zeitzähler. Eindeutige Flächenmessungen bleiben bei fehlender Zeitmessung nutzbar. Unklare Grenzwerte werden nicht auf Räume verteilt; unverfälschte Teilmessungen bleiben bei Abgleich mit der Gesamthistorie verwendbar. Bei mehreren bestätigten, vergleichbaren Ein-Durchgang-Aufträgen können zusätzliche Flächenschätzungen entstehen. Nur ausreichend bestimmte und konsistente Gleichungssysteme werden verwendet. Schätzungen werden mit ≈ angezeigt, ersetzen weder Messungen noch hinterlegte Flächen und werden nicht als Gewichte der Wasserverbrauchskalibrierung eingesetzt. Die Dauer ist eine Schätzung aus den Dreame-Reinigungszählern, keine Stoppuhrmessung. Beobachtete Boden- und Stationsphasen sind separat im Attribut `observed_phases` der Reinigungsplanung verfügbar. Je nach Telemetrie kann die Lernphase länger dauern. Gelernte Flächen dienen als Gewichte bei der Ressourcenschätzung; bekannte konfigurierte Flächen bleiben ein Ersatzwert.
+
+Exakte Dreame-Auftragsereignisse, frischer Reinigungsverlauf und Reinigungszähler werden gemeinsam ausgewertet. Aktives Waschen und Wasser-Nachfüllen an der Station sind keine Abschlussphasen. Bestätigtes Trocknen an der angedockten Station blockiert den Abschluss nicht. Die Raumdetails zeigen bei verworfenen Beobachtungen einen Lernhinweis.
+
+Bei außerhalb von DODENA gestarteten Einzelraumreinigungen kann die Reinigungsfläche passiv gelernt werden, wenn Start, Raum, Karte und erfolgreicher Verlauf vollständig beobachtet und eindeutig zugeordnet werden. Externe Messungen werden als eigene Quelle gespeichert, nur bei übernommenen Wiederholungen als Ersatzfläche angezeigt und nicht als Zeit- oder Wasserverbrauchskalibrierung verwendet. Sie ändern weder Reinigungsintervalle noch die DODENA-Warteliste. Ein Neustart unterbricht die passive Beobachtung.
+
+### Drei Reinigungsmittel
+
+In **Ressourcen und Wartung je Roboter → Verbrauchserfassung und Tankkapazitäten** für A, B und C jeweils Bezeichnung, nutzbare Kapazität in Litern (z. B. 0,25 = 250 ml) und Warnschwelle eintragen. 0 deaktiviert die separate Schätzung des Behälters. Die festen Dosierkanäle für Bodenreinigung und Moppwäsche können konfiguriert werden; in den Raumeinstellungen kann die Bodendosierung überschrieben werden. „Unbekannt“ verhindert eine unbelegte Zuordnung. „Raum“ bei Moppwäsche ist nur dann auswertbar, wenn alle beteiligten Wischräume denselben Kanal verwenden.
+
+Es gibt keine verifizierte automatische Dosierkanal-Erkennung für alle Dreame-Modelle. Die Kanalzuordnung nur einstellen, wenn die tatsächliche feste Dosierung bekannt ist. Ein Moppbuchstabe beweist keinen Reinigungsmittelkanal. Bei wechselnder oder unklarer Dosierung, fehlender Beobachtung und externen Aufträgen kann die Schätzung unbekannt werden. Die drei Behälter werden unabhängig gelernt. Unter NFC-Wartung je Behälter einen Tag für vollständiges Auffüllen und optional einen separaten Tag für vollständig leer und anschließend vollständig aufgefüllt konfigurieren. Nur ein bestätigter vollständiger Leer-bis-voll-Zyklus liefert einen Kalibrierungspunkt. Die Karte zeigt die Schätzungen; Details stehen in den Attributen der bestehenden Ressourcenwarnung und Reinigungsplanung.
+
+### Wartung und NFC-Buchung an Home Inventory
+
+Individuelle Warnschwellen für Hauptbürste, Seitenbürste, Filter und Staubbeutel konfigurieren. Die Karte zeigt Austauschbedarf bzw. Prüfhinweise aus den vorhandenen Ressourcenwarnungen. Für jedes Ersatzteil einen eindeutigen NFC-Tag zuordnen und optional die Inventory-Ereignisse aktivieren. Nur bestätigte NFC-Wartung löst ein Ereignis aus, keine Warnung und kein Gerätebutton. Für Teile wird die Menge 1 übergeben; bei Reinigungsmittel-Nachfüllung muss die tatsächliche Menge separat bestimmt werden.
+
+Eine Home-Assistant-Automation kann das Ereignis `dodena_cleaning_manager_maintenance_confirmed` als Auslöser verwenden und den passenden Artikel in [DODENA Home Inventory](https://github.com/grchb-82/dodena_home_inventory) verbuchen. Beispiel (Roboter und Artikelnummer durch die eigenen Werte ersetzen):
+
+```yaml
+alias: Hauptbürste ausbuchen
+triggers:
+  - trigger: event
+    event_type: dodena_cleaning_manager_maintenance_confirmed
+    event_data:
+      robot: vacuum.example
+      consumable: main_brush
+      action: replacement
+actions:
+  - action: dodena_home_inventory.consume
+    data:
+      article_number: ART-000001
+      quantity: "{{ trigger.event.data.quantity }}"
+      event_key: "{{ trigger.event.data.event_key }}"
+mode: queued
+```
+
+Für `side_brush`, `filter` und `dust_bag` entsprechend eigene Artikel zuordnen. Optional den Lagerort anhand der Home-Inventory-Konfiguration angeben. Pro physischem Austausch nur einen Buchungsweg verwenden; keine zusätzliche Ausbuchung direkt beim rohen `tag_scanned`-Ereignis. Die Wartung wird vor dem Ereignis gespeichert. Mehrfachscans innerhalb von 30 Sekunden werden unterdrückt; die eindeutige `event_key` ermöglicht eine idempotente Inventory-Buchung desselben Ereignisses. Die HA-Ereignisschnittstelle ist keine persistente Zustellwarteschlange: Bei Ausfall des Empfängers oder fehlgeschlagener Automation die Lagerbuchung prüfen und ggf. mit demselben gespeicherten Buchungsschlüssel wiederholen. Die Integrationen haben keine gegenseitige Installationspflicht.
+
+## Priorisierte Einzelraumreinigung und Moppgruppen
+
+- **Raum jetzt reinigen** gilt auch bei deaktiviertem automatischem Sammelversand. Der Auftrag bleibt über Neustarts erhalten und wird außerhalb regulärer Prüftermine weiterverarbeitet. Wiederholte Tastendrücke erzeugen keine parallelen Aufträge. Der Binärsensor „Sofortreinigung vorgemerkt“ und die Wartelistenattribute `immediate_rooms` und `immediate_count` zeigen die Anforderung.
+- Eine laufende DODENA- oder extern gestartete Reinigung wird nicht unterbrochen. Der priorisierte Auftrag wartet auf ihren Abschluss sowie die sichere Roboterbereitschaft und die Türfreigabe. Freigegebene priorisierte Aufträge werden je Roboter in Anforderungsreihenfolge bearbeitet.
+- Unter **Konfigurieren → Räume verwalten** bei den Raumeinstellungen „Raum als Toilette kennzeichnen“ aktivieren. Bei aktiviertem automatischem Dreame-Moppwechsel bleibt jede Moppart in einem eigenen Auftrag. Toiletten werden innerhalb ihres Auftrags zuletzt eingeplant. Die Moppart wird aus der Dreame-Zuordnung für den Raum auf der aktiven Karte gelesen.
+- Bei Bedarf wird die vollständige Dreame-Kartenreihenfolge vor dem Start gespeichert, geschrieben und verifiziert. Nach dem Auftrag wird die ursprüngliche Reihenfolge auf derselben Karte wiederhergestellt, sofern keine abweichende externe Änderung erkennbar ist. Fehlende Zuordnungen oder eine nicht bestätigte Reihenfolge verhindern den Sammelstart. Eine ausstehende Wiederherstellung kann den Roboter bis zur erneuten Auswahl der ursprünglichen Karte blockieren. DODENA erzwingt keine zusätzliche Moppwäsche; tatsächliche Wäsche und physische Reihenfolge hängen von Dreame ab.
+
+## Sichere Wiederherstellung ungeklärter Sammelaufträge
+
+- Eine vollständige, passende Segmentliste muss zu Beginn beobachtet werden. Danach dürfen aktive Segmentlisten kleiner werden. Fehlende Segmente beweisen keine Reinigung; Ergebnisse aus Teillisten werden nicht als positiver Nachweis übernommen. Fremde Segmente und widersprüchliche Abschlussdaten bleiben Fehler. Blockierte Raum-IDs werden sowohl als Ganzzahlen als auch als numerische Zeichenketten akzeptiert; doppelte IDs werden abgewiesen.
+- Wenn ein gesendeter oder ungewisser Auftrag nicht abschließend zugeordnet werden kann, wird er nach mindestens 15 Minuten seit Versand/Reservierung und mindestens fünf Minuten wiederholt bestätigter Stationsruhe ohne Fortschritt der Abschlussdaten freigegeben. Ist ein beobachteter Lauf mit neuem Reinigungszähler bereits zur Prüfung verspäteter Abschlussdaten vorgemerkt, bleibt er reserviert. Zur automatischen Freigabe sind `docked`, `task_status=completed`, eine gültige Karte, ein gültiger Reinigungszähler, verfügbare Historie, kein Roboterfehler, keine Moppwäsche, kein Moppwechsel, keine Staubentleerung und alle relevanten Dreame-Aktivitätsflags ausdrücklich `false` erforderlich. Trocknung der Station allein ist zulässig. Karten-/Zählerwechsel, Beobachtungslücken über 90 Sekunden, widersprüchliche Daten oder Neustarts beginnen die Ruheprüfung neu. Diese Freigabe ist ausschließlich aus lokalen HA-Zuständen abgeleitet, keine direkte physische Messung.
+- Bereits bestätigte Raumergebnisse bleiben verbucht. Alle übrigen Räume werden als **Abschluss nicht nachweisbar** (`completion_unconfirmed`, Quelle `recovery`) mit ursprünglichem Auftrag und bisheriger Wartezeit zurückgestellt. Sie erhalten die konfigurierte Wiederholungswartezeit (Standard 120 Minuten). Die Freigabe erzeugt keinen Reinigungsbefehl und keinen falschen Erfolgszeitstempel. Andere wartende Räume werden bei der nächsten regulären Viertelstundenprüfung nach den normalen Versandregeln berücksichtigt. Unklare Verbrauchszyklen werden von der Kalibrierung ausgeschlossen; ältere Lernstichproben und Wartungshistorien werden nicht gelöscht.
+- Bei fehlender eindeutiger Stations- oder Aufgabeninformation bleibt der Roboter reserviert. In diesem Fall ist weiterhin eine manuelle Auflösung nach Prüfung des tatsächlichen Zustands möglich. Wiederholte unbestätigte Aufträge können erneute Reinigungen verursachen; bei anhaltenden Problemen die automatische Steuerung ausschalten und Diagnose prüfen.
+- Am zentralen Gerät zeigt der zusätzliche Sensor **Ungeklärte Räume** die zur Prüfung reservierten Räume. Die Zustände „Laufende Räume“ und „Laufende Sammelaufträge“ zählen diese nicht mehr als laufend; gesendete/vorbereitete Aufträge können auch auf Bestätigung warten. `review_rooms` und `review_count` stehen in der Warteliste, `reserved_rooms`/`reserved_count` umfassen alle Reservierungen. `batches` enthält weiterhin die vollständigen Reservierungen. Der raumbezogene Binärsensor „Auftrag läuft“ bleibt ein Reservierungsindikator und ist kein physischer Bewegungssensor. Automationen, die eine Reservierung anhand der zentralen Anzahl prüfen, müssen `reserved_count` verwenden.
+- Bei blockierter Warteliste wird eine HA-Benachrichtigung je ungeklärtem Sammelauftrag angelegt und bei automatischer Wiederherstellung aktualisiert. Der Sensor „Letzter Abschlussfehler“ enthält die technische Ursache, die tatsächlich beobachteten abweichenden Segmente (wenn erfasst) und nach Wiederherstellung `recovered` sowie `original_code`.
+- **Diagnosedaten herunterladen:** Einstellungen → Geräte & Dienste → DODENA KATHARCH → Menü des Integrationseintrags → Diagnosedaten herunterladen. Die kompakte native Diagnose enthält ausgewählte Robotersignale, Segmentzuordnung, Abschlussnachweise, Stationsruhe und die fünf jüngsten Historieneinträge je Roboter. Sie enthält keine Kartengrafiken, Netzwerkinformationen, NFC-IDs oder Raum-/Roboterentitätsnamen.
+
+## Reinigungsprognosen je Raum
+
+Neue Zeitstempelsensoren zeigen **Nächste Reinigung fällig**, **Nächstes Saugen fällig**, **Nächstes Wischen fällig** und **Frühester möglicher Reinigungsstart**. Hinzu kommen Zeit bis Fälligkeit und Intervallüberschreitung in Stunden. Positive separate Intervalle haben Vorrang. Bei einem noch nie bestätigten Raum ohne gültigen Stornierungszeitpunkt ist die Fälligkeit sofort gegeben; ein künstlicher historischer Zeitstempel wird nicht erzeugt. Die Sensorattribute erläutern diesen Fall. Deaktivierte Intervalle ergeben keinen Fälligkeitstermin. Die Startprognose berücksichtigt Zeitfenster, Wiederholungswartezeiten und die nächste reguläre Viertelstundenprüfung; sie ist keine Zusage eines tatsächlichen Starts.
+
+## Ressourcen und Wartung je Roboter
+
+Unter **Konfigurieren → Ressourcen und Wartung je Roboter** den Roboter auswählen, dann **Verbrauchserfassung und Tankkapazitäten** öffnen und das Ressourcenmanagement aktivieren. Nach dem Neuladen erscheint ein eigenes Gerät, z. B. „Herbert – DODENA Resources“. NFC, automatische Nachfüllannahme, Benachrichtigungen und Hersteller-Reset sind separat optional und anfangs ausgeschaltet.
+
+- Nutzbare Frischwasser-, Schmutzwasser- und Reinigungsmittelkapazität in Litern eingeben. 0 bedeutet unbekannt. Für einen Matrix10 Ultra können 5,5 l und 4 l nominale Startwerte sein; das tatsächlich nutzbare Volumen bis zur Warnung kann kleiner sein.
+- Erstmalig die vollständige Frischwasserbefüllung bzw. Schmutzwasserentleerung bestätigen. Dasselbe gilt für neue Beutel und vollständig aufgefülltes Reinigungsmittel. Vorher ist der aktuelle Bestand unbekannt. Vor dem ersten geeigneten vollständigen Lernzyklus sind auch Verbrauchsprognosen unbekannt.
+- Wasserlernen verwendet gewichtete Wischfläche und beobachtete Moppwäschen; der konfigurierbare Moppwaschfaktor ist eine Arbeitslastgewichtung, keine Literangabe. Die Stationsphase `clean_add_water` zählt zur laufenden Moppwäsche. Der Zustand `learning_status` in den Ressourcen-Sensorattributen unterscheidet fehlende Tankkapazität, fehlende Befüllungsbestätigung, unvollständigen Lernzyklus, unterbrochene Beobachtung und abgeschlossene Kalibrierung. Die Wischfeuchtigkeit beeinflusst die Gewichtung (16 = neutral). Gemischte Aufträge benötigen belastbare Raumflächengewichte und bestätigte Raumergebnisse. Ohne eindeutige Aufteilung erfolgt keine Verbrauchskalibrierung.
+- Nur korrelierte DODENA-Aufträge zählen. Stationstätigkeit außerhalb der Auftragsbeobachtung und externe Reinigungen werden nicht zugerechnet. Neustarts oder unvollständige Beobachtungen können einen Lernzyklus ungültig machen. Frühzeitiges Auffüllen beginnt einen neuen Zyklus, liefert aber keinen vollständigen Kalibrierungspunkt.
+- „Frischwasser vollständig aufgefüllt“ setzt den geschätzten Bestand auf voll; „Schmutzwasser vollständig entleert“ setzt ihn auf leer. „Kompletter Wasserwechsel“ kombiniert beides. Die getrennten Bestätigungen für **vollen Schmutzwassertank entleert** und **vollen Staubbeutel gewechselt** sind nur für tatsächliche Vollzustände gedacht. Dreames `not_installed_or_full` und `check` werden nicht automatisch als voll gewertet.
+- Optionale automatische Nachfüllannahme erkennt das Ende einer beobachteten Frischwasserwarnung. Das ist eine Nutzerannahme, kein gemessener Vollstand. Bei Teilbefüllungen die Option ausgeschaltet lassen. Manuelle/NFC-Bestätigung ist jederzeit möglich; Doppelbestätigungen werden unterdrückt.
+- Hersteller-Restlebensdauer (Prozent/Stunden) ist von Schätzungen getrennt. Nur identifizierte Dreame-Quellen werden als solche angezeigt. Austauschprognosen benötigen einen beobachteten fallenden Zählerverlauf. Wartungszeitpunkte, Wechselanzahl, Durchschnittsintervalle und jüngste Ereignisse werden gespeichert.
+- Warnungen und Schätzungen sperren keine Reinigung. Die Hardware-Schutzfunktionen von Dreame bleiben maßgeblich. Eine Warnschwelle von 0 deaktiviert die rechnerische Prozentschwelle, nicht die Herstellermeldungen.
+
+### Verbrauchserfassung und Home Inventory
+
+KATHARCH erfasst Verbrauch und Wartung und meldet Wartungsbedarf. Preise, Kosten und Lagerbestände werden in Home Inventory verwaltet. Die optionale NFC-Ereignisschnittstelle wird unten beschrieben. Beim Upgrade von 0.1.14 werden alte Preisfelder, gespeicherte Kostenwerte und die drei zugehörigen Sensoren entfernt. Wartungszeitpunkte, Wechselanzahl, Lernzyklen und NFC-Zuordnungen bleiben erhalten. Historische Recorder-Daten werden nicht aktiv gelöscht.
+
+### NFC-Wartung
+
+1. NFC-Tags in der HA-Companion-App registrieren/beschreiben (HA-Tag-Verwaltung).
+2. Die registrierte **Tag-ID** kopieren, nicht die Chip-Seriennummer.
+3. Unter **Konfigurieren → Ressourcen und Wartung je Roboter → NFC-Wartung** die IDs den gewünschten Aktionen zuordnen und NFC aktivieren. Leere Felder deaktivieren die Zuordnung; dieselbe ID darf nicht mehreren Aktionen oder Robotern zugeordnet sein.
+4. Nach tatsächlicher Wartung den Tag mit der Companion-App scannen. Der Empfang des HA-Ereignisses `tag_scanned` löst die gleiche lokale Wartungsbestätigung wie der Gerätebutton aus. Optional erlaubte Scanner-Geräte-IDs beschränken die Zuordnung, sind aber keine zusätzliche Zugriffskontrolle.
+
+Hersteller-Reset nur einschalten, wenn ausdrücklich gewünscht. Ein bestätigter Wartungsvorgang wird zuerst persistent gespeichert; erst danach darf bei einem eindeutig identifizierten, verfügbaren und ruhenden Roboter eine unterstützte Dreame-Reset-Aktion angefordert werden. Staubbeutel und Wasser erhalten keinen erfundenen Dreame-Reset. Die tatsächlichen Herstellerzähler bleiben die maßgebliche Rückmeldung. Bei einem Fehler wird der lokale Wartungsvorgang nicht rückgängig gemacht.
+
+Die Buttons für Wartung und Lernmodell sind auf dem Ressourcengerät verfügbar. Lernmodell zurücksetzen verwirft die Kalibrierung, ohne eine physische Wartung vorzutäuschen. Alle Liter- und Füllstandsangaben des Lernmodells sind Schätzungen. Herstellerwerte und reale Warnungen sind maßgeblich. Weitere Informationen in den Sensorattributen (Quelle, Anzahl Lernzyklen, Beobachtungsabdeckung, Status).
+
+## Raumauswahl im Automationseditor
+
+Bei **Raum jetzt reinigen** und **Wartenden Auftrag stornieren** kann direkt ein HA-Bereich (`area`) oder ein DODENA-Raumgerät (`device`) gewählt werden. Dazu muss das von DODENA angelegte Raumgerät dem gewünschten HA-Bereich zugeordnet sein. Der Bereich darf genau ein DODENA-Raumgerät enthalten; bei Mehrdeutigkeit oder einem Raum ohne HA-Bereich das konkrete Raumgerät wählen. Das zentrale Verwaltungsgerät und fremde oder deaktivierte Geräte sind keine gültigen Raumziele. Es werden ausschließlich die aktuellen Registry-Identitäten verwendet; keine Namensähnlichkeit oder Dreame-Segment-ID.
+
+**Reinigung anfordern** akzeptiert eine Mehrfachauswahl `areas` oder `devices`. Alle Ziele werden gemeinsam validiert und in einer persistenten Mutation eingereiht. Wenn eine Auswahl oder ein Profil für einen Raum ungültig ist, wird keine Teilanforderung gespeichert. Es wird nicht sofort gereinigt. Bei Sofortreinigung bleibt die Auswahl bewusst auf einen Raum begrenzt. Bestehende YAML-Automationen mit `room: kuche` sind weiterhin möglich. Immer nur eine Auswahlmethode angeben.
+
+```yaml
+action: dodena_cleaning_manager.clean_room_now
+data:
+  area: kuche  # tatsächliche HA-Bereichs-ID, am besten per Picker auswählen
+```
+
+```yaml
+action: dodena_cleaning_manager.request_cleaning
+data:
+  areas:
+    - kuche
+    - esszimmer
+  suction_level: turbo
+  cleaning_times: 2
+```
+
+Die Beispiel-Bereichs-IDs müssen der tatsächlichen HA-Registry entsprechen. Die beiden Profilfelder im zweiten Beispiel sind optional und setzen explizite Normalwerte in beiden Räumen voraus. Alternativ ist das vorhandene `profile`-Objekt erlaubt, jedoch nicht gemeinsam mit einzelnen Profilfeldern. Die statischen HA-Aktionsselektoren bieten generische Dreame-Optionen an; die tatsächliche Modell-/Modusunterstützung wird bei der Profilvorbereitung geprüft. Nicht ausgewählte Felder übernehmen das normale Raumprofil.
+
+## Wartelistenübersicht
+
+Am zentralen DODENA-Gerät stehen zusätzlich **Wartende Räume** und **Laufende Räume** zur Verfügung. Die Zustände zeigen die Raumnamen direkt an; bei langen Listen enthalten die Attribute alle Namen und die Anzahl. Laufend bedeutet reserviert oder noch nicht aufgelöst, nicht zwingend dass sich der Roboter physisch gerade in diesem Raum befindet. Ein bereits verbuchter Teilraum wird aus der laufenden Raumliste entfernt, obwohl seine Batch-Reservierung noch bestehen kann.
+
+Der Sensor **Offene Reinigungsaufträge** enthält `rooms` und `running_rooms`. Je wartendem Raum sind u. a. `status`, `status_message`, `blockers`, `blocker_messages`, `assignment_status`, `priority`, `waiting_since`, `automatic_batch_eligible`, `manual_batch_eligible`, `earliest_scheduled_check` und ggf. `last_start_error` verfügbar. Der letzte Fehler ist eine historische Meldung, keine dauerhafte Sperre. `eligible_count` zählt momentan zeitlich und nach den bekannten Startbedingungen freigegebene automatische Anforderungen. Das ist keine Garantie für einen Start: Sammelschwellen, Profilprüfung und physische Geräteverfügbarkeit können die Reinigung verzögern. `earliest_scheduled_check` ist der nächste zeitlich mögliche Viertelstundentermin innerhalb eines rund achttägigen Suchhorizonts ab jetzt oder der Wiederholungsfreigabe. Unbekannte oder nicht passende Zeitfenster ergeben keinen Termin. Keine zusätzliche Geräteabfrage oder Änderung der Versandlogik durch die Übersicht.
+
+Optionale native Markdown-Karte (Entitäts-ID ggf. anpassen):
+
+```yaml
+type: markdown
+title: DODENA Reinigungsübersicht
+content: |-
+  {% set e = 'sensor.dodena_cleaning_manager_offene_reinigungsauftrage' %}
+  {% set waiting = state_attr(e, 'rooms') or {} %}
+  {% set running = state_attr(e, 'running_rooms') or {} %}
+  {% set review = state_attr(e, 'review_rooms') or {} %}
+  {% if states(e) in ['unknown', 'unavailable'] %}
+  Warteliste nicht verfügbar.
+  {% else %}
+  **Wartend: {{ waiting | count }}** · **Laufend: {{ running | count }}** · **Ungeklärt: {{ review | count }}**
+
+  {% for key, room in waiting.items() %}
+  {% set since = as_datetime(room.get('waiting_since'), none) %}
+  {% set next = as_datetime(room.get('earliest_scheduled_check'), none) %}
+  - **{{ room.name | default(key) }}** — {{ room.get('status_message', 'Wartend') }}
+    {% if since %}Wartet seit {{ relative_time(since) }}.{% endif %}
+    {% if next %}Zeitlich möglicher Sammeltermin: {{ as_local(next).strftime('%d.%m. %H:%M') }}.{% endif %}
+    {% if room.get('last_start_error') %}Letzter Startversuch: {{ room.last_start_error.message }}{% endif %}
+  {% else %}
+  Keine wartenden Räume.
+  {% endfor %}
+
+  **Laufende Räume**
+  {% for key, room in running.items() %}
+  - {{ room.name | default(key) }} — {{ room.status_message }}
+  {% else %}
+  Keine laufenden Räume.
+  {% endfor %}
+
+  **Ungeklärte Räume**
+  {% for key, room in review.items() %}
+  - {{ room.name | default(key) }} — {{ room.status_message }}
+  {% else %}
+  Keine ungeklärten Räume.
+  {% endfor %}
+  {% endif %}
+```
+
+## Raumzeitfenster und Wiederholungen
+
+Einstellungen → Geräte & Dienste → DODENA KATHARCH → Konfigurieren → **Raumzeitfenster und Wiederholungen** → Raum auswählen.
+
+| Einstellung | Standard | Bedeutung |
 |---|---|---|
-| 21–15 | Orientation | Clarify scope, check materials, split topics, note questions. |
-| 14–8 | Development | Work through content, summarize, do initial exercises. |
-| 7–4 | Practice | Recall without notes, solve problems and correct errors. |
-| 3–2 | Consolidation | Short practice test, targeted gaps, ask someone to quiz you. |
-| 1 | Review | Short review and pack materials. |
-| 0 / past | No study session | Remove related open owned tasks during reconciliation; keep completed items. |
+| Zeitfenster berücksichtigen | Aus | Aus = keine individuelle zeitliche Einschränkung (24 h, sofern Roboterfenster offen) |
+| Zeitplan | täglich 08:00–22:00 | Mehrere Zeitbereiche pro Tag und Wochentagsregeln |
+| Frühere Zeitfenster-Ausnahme (Altoption) | Aus | Hat seit 0.1.17 keine Wirkung auf die Einzelraum-Sofortaktion |
+| Wartezeit nach Fehlversuch | 120 min | 0 = aus; 1–10.080 Minuten |
+| Benachrichtigung nach Fehlversuchen | 0 | 0 = aus; 1–100 aufeinanderfolgende Fehler |
 
-A session is generated only when due for the current phase and when genuine exam-related work fits the age/day-specific allowance. Baseline spacing after a completed session: 4 days in orientation, 3 in development, 2 in practice, and 1 in consolidation/review. Baseline durations are 5, 10, 15, 20 and 10 minutes, scaled by the age-specific session cap; the oldest group receives five extra minutes in development, practice and consolidation. The final day is deliberately short. These are conservative planning heuristics, not measured durations or universal pedagogical prescriptions. There is no second pass to fill unused minutes.
+Der Zeitplan wird in einem mehrzeiligen Eingabefeld gepflegt. Beispiel:
 
-The planner also considers the accumulated, exam-specific preparation evidence. Four or five days before a major or unclassified exam, a single previous day of preparation, very brief recorded effort, or missing substantive practice can justify a shorter learning check one day after the last session. The check is capped at 10 minutes for ages 6–9 and 15 minutes otherwise, within the existing day and session allowances. A recognized short test can retain normal spacing after one substantive practice day. No missing phase is assigned retroactively; no total-minute quota is enforced. Valid confidence feedback takes precedence over thin recorded preparation. Daily workload feedback is not evidence of subject mastery. The number of recorded sessions, minutes, distinct days and completed phases are descriptive, not a measure of mastery.
-
-One unfinished owned task per exam is reused if it remains useful. No-longer-needed or unallocated open owned tasks are removed, rather than moved into an ever-growing backlog. Completed To-do items are retained; their local records support spaced learning and are pruned 90 days after the exam, without deleting completed list items. Phase transitions may replace obsolete open sessions, with a reminder about unfinished material. The exam's supplied description is included; the integration does not invent exam topics. The next day's lessons may supply a prompt to prepare questions. Level-specific instructions range from guided basic examples to independent transfer and reasoning; they do not increase the time allocation.
-
-### Default total time guide (homework + preparation, minutes)
-
-| Age | Up to 4 h school | >4–6 h | >6–8 h | >8 h | Saturday | Sunday | Maximum extra on suitable days | Max session | Max sessions/day |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 6–9 | 30 | 25 | 15 | 10 | 20 | 10 | 5 | 10 | 1 |
-| 10–12 | 45 | 40 | 25 | 15 | 30 | 15 | 10 | 15 | 2 |
-| 13–15 | 60 | 50 | 30 | 20 | 40 | 20 | 15 | 20 | 2 |
-| 16–18 | 90 | 75 | 45 | 30 | 60 | 30 | 20 | 30 | 3 |
-
-The table is a guide, not a daily minimum. The school span includes breaks between lessons and recognized care events; cancelled and all-day events are excluded. Ending at or after 15:00 also lowers the weekday guide to at most the >6–8-hour allowance. Flexible headroom is available only for exams within seven days, on suitable shorter days, not on long/full-day school days or Sundays. A high legacy time override is capped by the age/day-specific guide, and lower overrides reduce it proportionally. When homework and completed or retained study already exceed the ceiling, the manager does not create further mandatory study sessions; original homework is neither removed nor marked complete. Repeated overload is reported in the parent evening summary, at most once per child/parent per seven days. The rest-day setting suppresses new sessions but cannot remove unresolved tasks safely.
-
-The integration estimates homework duration using simple text rules, e.g. signatures 2 min, vocabulary 10 min, worksheets 15 min and essays 30 min. In mixed mode only the configured fraction (rounded up) is charged to the home allowance. It retains the highest observed daily charged estimate under the same homework policy so checking off homework does not automatically create extra study time. The old estimate is invalidated on the first successful plan after upgrading to v0.1.4 or changing the source, target or filter/model policy. An explicit manual reset replaces the stored estimate with the currently eligible remaining work, so it may free time already spent on homework; use it to correct overestimates. Newly observed completion without a reliable timestamp is charged on the observation day. These are estimates, not measured durations.
-
-Dated homework due by tomorrow is considered for planning. Evening summaries include only tasks due today or earlier, plus eligible undated work. For Schulmanager, a leading `[YYYY-MM-DD]` or `[DD.MM.YYYY]` date in the homework title is treated as a listing date, not a confirmed deadline. A structured school due date takes precedence. The oldest included date is today minus the configured age limit (inclusive); `0` includes only current work and tomorrow's actual deadlines. `all` removes the age limit but does not enable undated work. An exact personal homework ID marker can confirm completion or supply a unique due date for scheduling when neither a school due date nor an inferred deadline exists; it cannot bypass the school age or undated filter. Future listing dates without a due date are excluded. When no explicit deadline exists, the manager tries to infer the next matching subject lesson from the assignment/listing date; see the deadline rules below. If no recognized date or usable lesson is available, the existing undated policy applies. Original school homework is never modified or deleted. Existing uniquely matched personal copies can receive inferred deadlines.
-
-Existing profiles with the former backlog option off use a seven-day limit and exclude undated work automatically. Profiles with the option explicitly on map to unlimited age and inclusion of undated homework until edited. Both options can be changed independently. Switching off deduction affects only the time charged against the learning budget; school-source validation and filtered evening summaries remain active when homework is done at home or mixed. This intentionally opts out of homework-based overload protection. School-only mode skips the homework source entirely. Old entries remain in the original and copied lists.
-
-Schulmanager exam descriptions are parsed for explicit `Fach:` and `Art:` lines. A unique subject is used for task titles, study hints, timetable matching and grade matching; the original calendar title and exam identity are retained. The assessment type is included in task details. Missing or ambiguous fields fall back to the original title.
-
-
-### Actionable learner feedback
-
-Enable the desired feedback switches in the child profile. Use a single notification recipient: a Mobile App `notify.*` entity or an existing `notify.mobile_app_*` action (Android or iOS). The registered device route is resolved automatically to send interactive feedback. Generic notify entities without a Mobile App registration cannot send feedback. On upgrade, a legacy feedback-only target is moved to the notification field; if two different legacy targets cannot be verified as the same registration, feedback is disabled until you review the recipient and enable it again. See the [Companion documentation](https://companion.home-assistant.io/docs/notifications/actionable-notifications/).
-
-After an owned learning session is observed as completed, the learner can choose **Kann ich sicher** (secure), **Muss ich noch üben** (practice), or **Ich brauche Hilfe** (help). Responses are tied to the exact session, exam and supplied content scope. A secure reply immediately re-evaluates the plan, skips near-term repetition for at least 2–3 days (or the longer baseline interval), and allows only a short check later if needed. No replacement tasks are created to fill freed time. A practice reply shortens the repetition interval where appropriate and focuses on uncertain material; help requests use shorter, guided exercises and can notify the configured parent devices. The planner does not infer mastery of an entire subject from a single answer. A changed exam description invalidates the old feedback scope. Legacy sessions without the new content scope may need a fresh planned session before scope-specific adaptation applies.
-
-The optional workload question offers **Zu wenig**, **Genau richtig**, or **Zu viel**. A current-day `over` response reduces the guide, ceiling and planned session durations to 75% (session durations round down to five-minute blocks). Two of the latest three workload responses indicating overload within fourteen days reduce them to 80%. Later responses can restore the standard allowance; `under` does not generate arbitrary additional work. Repeated estimated or reported overload prompts a parent summary reminder. Feedback is an indication of the child's experience, not a diagnosis or verified mastery. Grade priorities remain a separate optional input and never increase the time allowance.
-
-The combined limit is two feedback prompts per day. Only current-day observed completions and eligible learning days trigger prompts. No new feedback prompts are sent outside 07:00–20:30, and unanswered prompts are not repeated. The selected workload frequency is also capped per week. Ordinary evening reminders are separate. A response remains valid for 24 hours; one-time random action IDs, profile/recipient checks and optional user-ID binding protect against duplicate and misdirected replies. Replies use the `mobile_app_notification_action` event. If neither an explicit user ID nor a registration user is available, the action ID is a capability token rather than proof of identity; HA users with access to notification traces/events may see it. Use individual HA accounts and leave the expected ID empty to use the registered user, or set an explicit binding. Pending requests from before this hotfix are invalidated; accepted feedback history is retained. Companion delivery and event user IDs depend on the phone and HA installation.
-
-Feedback is stored locally for 90 days, including on removed profiles while the integration is running; expired pending requests are pruned. Feedback events immediately re-evaluate existing tasks under the same planner lock. The immediate pass never adds work, and after a positive/overload reply to an already planned day, further same-day planning does not fill the freed slots. A reply received before the first normal plan of the day does not suppress valid work for other subjects. If source data is temporarily unavailable, the response is retained and applied on the next successful plan. No external learning service is used. The latest learning and workload answers can be shown through opt-in feedback sensors; detailed feedback history remains local. Parent help/overload summaries and notifications can still be visible on phones and in HA history.
-
-### Manual planning and source refresh
-
-Use **Developer tools → Actions → DODENA MATHEMARCH: Run learning plan now**, or press **Run learning plan now** on a child device or the **DODENA MATHEMARCH** family device. Direct user calls require administrator access; Home Assistant automations may call the actions as usual.
-
-```yaml
-action: dodena_learning_manager.plan_now
-data:
-  child: Simon
-response_variable: learning_plan
+```text
+täglich 08:00-12:00, 14:00-21:00
+sa 10:00-18:00
+so aus
 ```
 
-Use the configured child name or stable profile ID. Omit `child` (or omit the entire `data` block) to run for all children. An unknown, empty or ambiguous selector is rejected. Manual planning uses the same planner, ownership ledger, homework estimate and age-based budget as automatic planning. It reads current source data and bypasses the time window and daily scheduling markers, but does not reset or consume the scheduled planning slots or send push notifications. Overlapping manual runs are serialized with scheduled planning and grade changes. It creates preparation tasks only for eligible upcoming exams, not copies of school homework.
+Erlaubt sind `täglich` bzw. `daily` und `mo`, `di`, `mi`, `do`, `fr`, `sa`, `so` bzw. `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`. Pro Zeile steht ein Tag oder die tägliche Grundregel. Ein Wochentag überschreibt die Grundregel, `aus`/`off` sperrt seine eigenen Startfenster. Ohne tägliche Grundregel sind nicht aufgeführte Wochentage gesperrt. Ein Übernachtfenster wie `fr 22:00-02:00` beginnt am Freitag und reicht bis Samstag 02:00, auch wenn am Samstag keine eigenen Fenster geöffnet sind. Beginn inklusive, Ende exklusiv; gleiche Zeiten sind unzulässig. Mehrere Bereiche werden durch Kommas getrennt. Es gilt die HA-Zeitzone.
 
-To correct an inflated stored homework estimate, run the planner with an explicit reset:
+Fällige Räume werden auch außerhalb ihrer Fenster in die Warteliste aufgenommen. Gesperrte Räume zählen nicht zu den ausführbaren Räumen und werden nicht vorgezogen. Der Roboter darf nur starten, wenn sowohl sein Fenster als auch alle beteiligten Raumfenster geöffnet sind. Ein Fenster beschränkt den Start des Sammelauftrags, nicht den tatsächlichen Zeitpunkt des Betretens eines Raums oder die Beendigung der Reinigung. Schließt sich ein Fenster während der Vorbereitung, wird der noch nicht gesendete Auftrag sicher zurückgestellt. Der automatische Versand prüft alle 15 Minuten und nach einem bestätigten erfolgreichen Auftrag erneut, sobald der Roboter bereit ist. Die expliziten manuellen Starts verwenden ihre eigenen Freigaberegeln. Die Wartelistenattribute `room_window_enabled`, `room_timing_allowed` und gegebenenfalls `retry_not_before` zeigen die individuelle zeitliche Freigabe.
 
-```yaml
-action: dodena_learning_manager.plan_now
-data:
-  child: Lukas
-  reset_homework: true
-```
+## Reinigungsergebnisse pro Raum
 
-The reset applies to the selected child (or all children if omitted) after valid source reads, preserves the task ledger and completed study time, and sends no notifications. A regular planning button or action does not reset the daily estimate. An administrator may use this option to correct an overestimate, not to measure actual time spent.
-
-```yaml
-action: dodena_learning_manager.refresh_sources
-data:
-  child: Simon
-response_variable: refreshed_sources
-```
-
-`refresh_sources` requests `homeassistant.update_entity` on the selected child's configured timetable, exam calendar and applicable homework source, then reads and validates them. School-only homework sources are skipped. It does not write To-do items, planning state or notifications. The upstream integration controls whether a fresh remote fetch occurs; a successful read does not prove that the remote data changed. To refresh and plan, call these actions in sequence.
-
-Optional response data has a `children` list with profile IDs and `status` (`ok` or `error`). A failed child's operation does not prevent attempts for other children. Without a response request, the action reports an error if any child fails or if task creation due today remains unconfirmed. Planning responses include `budget_minutes`, `homework_minutes`, `completed_minutes`, `reserved_minutes`, `available_minutes` (before allocating new work), `upcoming_exams`, `allocated_minutes` (proposed), `confirmed_open_today` (confirmed owned open tasks due today or earlier) and `unconfirmed_writes` (unconfirmed creations due today or earlier). Additional fields are `homework_counts` (total, included, ignored_old, ignored_undated, ignored_future, completed, duplicate and empty), `homework_current_minutes` (currently eligible estimate before deduction), `homework_deducted`, `homework_max_age`, `homework_include_undated` and `planning_reason`. `homework_minutes` is the actual charged estimate, which can exceed the current estimate until reset or day rollover. Planning reasons include `allocated`, `no_upcoming_exams`, `homework_budget_exhausted` (less than five minutes remain after homework), `insufficient_budget`, `no_eligible_sessions`, `rest_day`, `task_cleanup_unconfirmed` and `task_write_unconfirmed`. New fields include `planning_ceiling_minutes`, `school_minutes`, `timetable_fallback`, `rest_day`, `overload`, `workload_factor`, `max_daily_sessions` and `unconfirmed_cleanup`. `budget_minutes` is the adjusted guide, `planning_ceiling_minutes` the guarded upper bound; unused time is not a target. The count of confirmed open tasks is authoritative for the final To-do list. Failed input reads return a source-specific reason: `timetable_source_failed`, `exam_source_failed`, `homework_source_failed` or `personal_todo_source_failed`; other failures return `source_or_planning_failed`. A refresh response includes `lesson_events`, `upcoming_exams`, `homework_records` and `homework_source_counts` (before applying personal-list completion), not school content. An upstream failure or uncertain write can leave partial changes; the planner keeps its ownership ledger and does not blindly duplicate entries.
-
-Retained tasks from temporarily missing exams or unconfirmed previous-phase deletion reserve their outstanding time and task slots, including future-due work. Unconfirmed updates retain the previous confirmed duration and a durable proposal until reconciled. New sessions for an exam may be delayed while an earlier phase is unresolved. Existing work that is retained for safety may itself already exceed the current budget; the planner does not add more learning time in that case.
-
-## Grade book
-
-Open **Settings → Devices & services → DODENA MATHEMARCH → Configure → Manage grades**, select a child, then add, edit or delete grades, set a target, configure a subject's weighting or open the grade summary for a school year or half. The grade scale is 1–6, including decimal values (comma or period). The grade date cannot be in the future. Enter the exam title manually or leave it empty; a new classwork grade is linked to a unique same-day matching exam when available. Otherwise the grade is saved without a link. Other assessment types do not require a calendar entry.
-
-Default classwork weight is 2; tests, oral work, presentations, practical work and other grades default to 1. Set a per-subject/per-type weight, or override the weight on an individual grade. A weight of 0 resets a subject/type override; target 0 removes the target. Existing grades without an individual override use the current subject/type weight. Averages are weighted per subject; the overall mean gives each graded subject equal weight. These values are estimates, not official report-card grades.
-
-School periods use fixed defaults: September 1 starts the school year, February 1 starts its second half. Historical grades remain accessible by school year and half. Monthly trends are cumulative weighted subject averages. Target grades and weights apply across years. Known subject abbreviations are normalized; ambiguous exam titles do not receive a grade-based priority adjustment. When enabled in the profile, grades influence priority within exam urgency bands, never increase the daily budget or supersede an exam tomorrow. Without a target, grades worse than 3 receive additional priority. Changes take effect during the next scheduled planning pass.
-
-### Entities and actions
-
-Each child has a device and a learning-budget sensor (minutes, age band, and whether today's timetable was confirmed). It also exposes the adjusted planning ceiling, school duration, rest-day and overload flags. Until today's planning runs it shows a conservative fallback/weekend estimate. Enable the **Grade average** sensor manually if you want to display the current school-year average, per-subject targets, counts and trends on a dashboard. It is disabled by default because HA entity states can be visible to other users and stored in Recorder. No private dashboard/card is created. Administrators can use the integration options or these actions under Developer tools → Actions:
-
-| Action | Fields |
+| Sensor | Bedeutung |
 |---|---|
-| `dodena_learning_manager.add_grade` | child, subject, date, kind, grade; optional weight, exam, note |
-| `dodena_learning_manager.update_grade` | same fields plus grade_id (replaces the full record) |
-| `dodena_learning_manager.delete_grade` | child, grade_id |
-| `dodena_learning_manager.set_target` | child, subject, target |
-| `dodena_learning_manager.set_weight` | child, subject, kind, weight |
-| `dodena_learning_manager.get_grades` | child; optional school_year (`2026/2027`) and half (`1` or `2`); returns grade IDs, entries and summaries |
+| Letztes Reinigungsergebnis | `success` oder `failed`; unbekannt bis zum ersten bestätigten Ergebnis |
+| Letzter historischer Reinigungsfehler | `blocked_by_door`, `blocked_by_obstacle`, `blocked`, `skipped`, `manual_not_confirmed` oder `not_completed`; bleibt nach Erfolg als historische Information erhalten |
+| Letzter fehlgeschlagener Versuch | Korrelierter Zeitpunkt des zuletzt festgestellten Fehlversuchs |
+| Aufeinanderfolgende Fehlversuche | Anzahl fehlgeschlagener Versuche seit der letzten bestätigten erfolgreichen Reinigung; Attribut `threshold_reached` für Automationen |
+| Frühester Wiederholungsversuch | Zeitstempel ab dem ein erneuter Start grundsätzlich möglich ist; bei keinem aktiven Fehlerintervall unbekannt |
 
-`child` accepts the configured name or stable ID. `kind` is one of `exam`, `test`, `oral`, `presentation`, `practical`, `other`. Example:
+Die Ergebnisattribute enthalten den technischen Fehlercode, die Originalmeldung (soweit verfügbar), eine lesbare Beschreibung, den Zeitpunkt und die Quelle (`dreame`, `manual` oder `recovery`). Ein fehlgeschlagener Start vor dem eigentlichen Reinigungsbefehl zählt nicht als physischer Fehlversuch. Eine manuelle Nichtbestätigung zählt als fehlgeschlagener bzw. nicht bestätigter Versuch. Ein erfolgreicher Abschluss setzt die Fehlversuchsserie zurück, löscht aber nicht die letzte historische Fehlermeldung. Historische Reinigungen werden nicht rückwirkend importiert.
 
-```yaml
-action: dodena_learning_manager.add_grade
-data:
-  child: Example child
-  subject: Mathematik
-  date: "2026-12-10"
-  kind: exam
-  grade: "2,5"
-```
+Nach sicherer Korrelation können einzelne positive und negative Raumergebnisse verbucht werden, auch wenn andere Ergebnisse unklar bleiben. Nicht bestätigte Räume bleiben reserviert, bis sie manuell aufgelöst oder bei sicherer Stationsruhe ohne Erfolgsbestätigung erneut eingereiht werden. Explizit blockierte oder übersprungene Räume werden erneut eingeplant, behalten ihre bisherige Wartezeit und bekommen eine Wiederholungswartezeit. Der ursprüngliche Sammelauftrag bleibt bis zur Klärung oder sicheren Wiederherstellung reserviert, um Doppelstarts und mehrdeutige Korrelation zu verhindern. Bereits verbuchte Ergebnisse werden bei erneuter Auswertung nicht wiederholt. Bei widersprüchlichen späteren Ergebnissen bleibt der Restauftrag zur Prüfung offen; eine vorherige Bestätigung wird nicht stillschweigend geändert.
 
-All grade actions are admin-only (trusted HA system automations can also call them). Do not expose grade-entry scripts to untrusted users. Individual notes and grades remain in private local integration storage, not sensor attributes. Action data and enabled sensors may still appear in HA logs, traces or history depending on configuration. Removing a child retains its local ledger and grade history; uninstalling the integration removes the private store. Back up HA before an upgrade.
+Für die manuelle Auflösung `resolve_batch` werden nur die noch unbestätigten erfolgreichen Raum-IDs angegeben. Bereits verbuchte Ergebnisse bleiben bestehen; ein bereits als fehlgeschlagen verbuchter Raum kann nicht nachträglich als erfolgreich angegeben werden.
+
+Bei aktivierter Fehlerschwelle wird beim Erreichen der Schwelle eine persistente Home-Assistant-Benachrichtigung erstellt. Pro Fehlversuchsserie wird die Schwelle nur einmal gemeldet; nach einem Erfolg kann erneut eine Benachrichtigung ausgelöst werden. Benachrichtigungsfehler verändern die verbuchten Ergebnisse nicht. Für Push-Benachrichtigungen kann eine eigene HA-Automation den Fehlversuchssensor verwenden.
 
 ## Branding
 
-The supplied DODENA icon and light/dark wordmarks are bundled in `brand/` at standard and high-resolution sizes. Home Assistant 2026.3+ serves these files locally; older supported versions can run the integration without local branding. The Home Assistant frontend controls the exact logo placement.
+![DODENA KATHARCH](custom_components/dodena_cleaning_manager/brand/icon.png)
 
-## Safety and data handling
+Die freigegebenen Roboter-Icons werden als `brand/icon.png` (schwarzer Roboter) und `brand/dark_icon.png` (weißer Roboter) sowie in den jeweiligen `@2x`-Größen ausgeliefert. Die ursprünglichen DODENA-Schriftlogos verwenden schwarzes bzw. weißes DOD und rotes ENA; das weiße runde Badge mit roten Ringen bleibt in beiden Varianten erhalten. Alle acht PNG-Dateien haben einen transparenten Außenbereich. Die Icons sind 256 × 256 bzw. 512 × 512 Pixel groß; die Schriftlogos werden proportional auf 128 bzw. 256 Pixel Höhe skaliert.
 
-- All reads and writes use Home Assistant's documented calendar, To-do and notify actions. No external API or AI service is contacted by this integration.
-- The original school sources are read-only to the manager. Only the configured personal To-do targets receive write actions.
-- Each managed entry has a locally persisted ownership ledger. New entries use a temporary per-family/per-child marker until the exact payload and UID are confirmed. Confirmed entries keep only the human-readable description; subsequent updates and deletion require the stored UID and accepted content signature (or a durable pending update). Duplicate markers, conflicting UIDs, unexpected payload edits and UID/title collisions stop reconciliation.
-- Invalid or unavailable sources abort a child's planning before changes. A different child's planning is attempted independently. A missing future exam must remain absent on a successful read on a later calendar day before its tasks are removed; open tasks for known expired exams are removed following a successful source read; completed items remain. Shifted exams are identified by their title/start/end, because standard calendar actions do not guarantee a stable exam ID. A shifted exam may have an old and new task temporarily. An upstream integration that incorrectly returns valid but incomplete or empty results on successive days cannot be detected reliably.
-- The ledger and send receipts survive routine restarts. On an ambiguous create result, no blind retry is made until the item is confirmed. Expired unresolved creations are retained as local tombstones for 90 days, but stop reserving future study time after the exam day if still absent. To-do updates are confirmed by a fresh read before committing the revised task duration. Exactly-once delivery is not guaranteed if a remote write is delayed, HA stops between a push and storing its receipt, or another client edits a list concurrently. A service success is not a phone delivery receipt.
-- On a target change, confirmed open owned tasks are cleaned up from the old list during planning only if that list is no longer assigned as any child's source or target. Completed, unconfirmed, unavailable or protected entries are retained. Profile removal leaves old entries in place. Uninstalling removes private storage but not To-do entries.
-- No dashboard or helpers are created. Configured birthdays and the task ledger are local HA configuration/storage data, not encrypted by this integration; protect HA access and backups. Pushes go through the selected existing notification system and may be visible on a lock screen.
+Home Assistant ab 2026.3 lädt die lokalen Markenbilder automatisch. Der Geräte-Header verwendet das Logo der primären Integration; dies betrifft die von KATHARCH angelegten Raum- und Verwaltungsgeräte, nicht die separat registrierten Dreame-Geräte. Andere Integrationslogos werden nicht überschrieben. Je nach Oberfläche kann Home Assistant ebenfalls das Schriftlogo verwenden. Kein zusätzlicher YAML-Eintrag und keine Frontend-Patches. Das Panel lädt die mitgelieferten statischen Dateien über Home Assistant. Bei einem alten Logo ggf. Browser neu laden bzw. Cache leeren.
 
-## Scope
+Referenzen: https://contributors.home-assistant.io/core/integrations/brands/ und https://github.com/home-assistant/frontend/blob/dev/src/panels/config/devices/ha-config-device-page.ts
 
-Existing family-calendar synchronization and homework-copy automations can continue running alongside MATHEMARCH. The optional built-in exam reminders replace a separate scheduled reminder automation; do not enable both. The manager owns preparation tasks, optional learner-feedback prompts and configured notifications and summaries. It does not write calendar events or sync homework completion back to school systems. Measured learning time is imported from phase6 when configured.
+### Update auf 0.1.17
 
+Backup erstellen, automatischen Versand deaktivieren und sicherstellen, dass der Roboter in der Station steht. Normale laufende Reinigungen abschließen lassen. Einen bereits festhängenden ungeklärten Auftrag nicht als erfolgreich auflösen; er kann durch die neue Wiederherstellung erneut eingereiht werden. Aktualisieren und HA neu starten. Die Integration nicht löschen. Nach abgeschlossenem HA-Start, der 90-sekündigen Wiederanlaufphase und mindestens fünf Minuten gültiger Stationsbeobachtungen den Reservierungsstatus und die Warteliste prüfen. Bei weiterhin fehlender Telemetrie die neue Diagnose herunterladen. Bei expliziten Raumprofilen in Dreame die individuelle Raumreinigung aktivieren und CleanGenius deaktiviert lassen, sofern es die Raumsteuerung blockiert. In KATHARCH zunächst einen Raum über „Raum jetzt reinigen“ testen, während das zulässige Zeitfenster geöffnet ist. Danach die Dreame-Historie und die bestätigten Raumzeitstempel prüfen. Bei einem Abbruch den neuen Sensor „Letzter Startfehler“ öffnen, die Attribute auslesen und den Fehler beheben, bevor der automatische Versand wieder eingeschaltet wird.
 
-## Notifications and summaries (v0.1.5)
+### Startdiagnose und Abschlussprüfung
 
-Upgrade by applying the v0.1.5 changed-file archive **on top of v0.1.4.2**, preserving the repository's existing files and paths. Restart Home Assistant. Open the integration options and choose **Notifications and summaries**.
+- Raumabhängige Dreame-Einstellungen können erst nach einem Wechsel der Reinigungsart verfügbar werden. KATHARCH überprüft echte Registry-Ziele und wartet begrenzt auf ihre Freigabe. Nicht verfügbare oder nicht unterstützte Einstellungen werden nicht durch andere Werte ersetzt. Bei einem Abbruch können bereits übertragene Einstellungen in Dreame gespeichert bleiben.
+- Der Sensor **Letzter Startfehler** liefert `none`, wenn kein gespeicherter Startfehler vorliegt, sonst einen Fehlercode. Unter `robots` stehen die letzten gespeicherten Probleme pro Roboter, mit Zeitpunkt, Raum-IDs, Details und, soweit vorhanden, Batch-ID und Segmenten. Ein akzeptierter neuer Start entfernt den vorherigen Fehler für diesen Roboter; das ist kein Nachweis einer erfolgreichen Reinigung.
+- Beispiele: `profile_preparation_failed` (fehlende, deaktivierte oder nicht unterstützte Raumentität; individuelle Reinigung aus), `profile_timeout`, `profile_not_confirmed`, `map_mismatch`, `robot_not_ready`, `outside_window`, `dispatch_minute_expired`, `telemetry_changed`, `dispatch_uncertain`, `non_room_task`, `non_room_history`. Nicht ausführbare Anforderungen bleiben in der Warteliste. Bei einem unklaren bereits versandten Auftrag ist eine sichere Wiederherstellung oder manuelle Auflösung erforderlich, statt erneut zu starten.
+- Die Integration protokolliert den Segmentdienst und die angeforderten Segment-IDs auf INFO-Ebene. Im Sensor „Laufende Sammelaufträge“ stehen `dispatch_service`, `command_at` und verfügbare Korrelationsdaten bzw. `completion_review`. Bei widersprüchlichem Auftragsstatus wird keine automatische erfolgreiche Raumreinigung verbucht. Die Abschlussprüfung beobachtet zusätzlich Zustandsänderungen des Roboters. Eine vollständige Raumzuordnung und positive Abschlussdaten sind weiterhin Voraussetzung.
+- Beschädigte oder unbekannte Raumzeitstempel werden als unbekannt behandelt; bei aktiviertem Intervall kann dadurch eine Reinigung fällig werden. Gültige Stornierungszeitpunkte bleiben dabei wirksam. Kritische Auftrags- und Reservierungsdaten werden nicht als unbekannte Raumhistorie verworfen.
 
-| Setting | Default |
-| --- | --- |
-| Exam reminders | Off (enable after disabling the old automation) |
-| Remind children / parents | On / on, subject to the main reminder switch |
-| Days before exams | 21, 14, 7, 3, 1 (comma-separated, unique integers 1–21) |
-| Reminder time | 18:00 local |
-| Study plan after school | Off (optional) |
-| Evening summary for children / parents | On / on |
-| Evening summary time | 19:00 local |
-| Positive summary | Off (optional) |
+Bei einem Fehler im Dreame-Raumentitätsstatus (z. B. permanent nicht verfügbare Optionen nach Aktivierung der individuellen Reinigung) auch die installierte Dreame-Integrationsversion prüfen. Ein direkter Zonen- oder Gesamtflächen-Fallback findet nicht statt. Unter „Sammeloptimierung je Roboter“ kann die automatische Aktivierung der individuellen Raumreinigung ausdrücklich erlaubt werden. Ohne diese Freigabe muss sie manuell eingeschaltet werden.
 
-Reminder and evening times accept HH:MM from 16:00 through 20:30. Workload feedback retains its separate 19:00–20:30 window and existing per-child feedback quota. Child profiles can independently opt out of exam reminders, after-school summaries and evening summaries; parental summaries are controlled by the family switches. Existing parent and child notification recipients are reused. Only one standard summary or reminder of each kind per recipient is attempted each day; multiple exams and children are grouped. An existing mobile-app action and its matching notification entity are treated as the same registered device where resolvable. Conflicting child/parent assignments are excluded. There is no attempt to infer members of external generic notify groups; use individual recipients for privacy.
+### Adaptive Profile und Abschlussdiagnose
 
-Exam reminders read each child's configured **exam calendar directly**, not the family calendar. Cancelled and duplicate events are filtered, and Schulmanager subject descriptions are used when available. They reflect the current phase, valid learner feedback or overload/rest information; they do not assign extra tasks or force additional study time. Parents receive one grouped reminder per configured device, not one notification per exam. Children only receive their own reminders. No reminder is sent for an empty matching exam list. When a school source is unavailable, the successful child reminders can still be sent; the parent summary waits for complete data until 20:30, then explicitly reports unavailable sources. Messages are bounded in length.
+- Bei einer nachweislich modusbedingt nicht anwendbaren optionalen Route wird diese mit Warnung ausgelassen. In den Roboteroptionen kann „Nicht verfügbare Reinigungsroute als Fehler behandeln“ aktiviert werden; dann bleibt der betroffene Raum wartend. Fehlende, mehrdeutige oder nicht bestätigbare Pflichtparameter werden nicht ignoriert.
+- Eindeutig raumbezogene Vorbereitungsfehler können betroffene Räume von einem Sammelstart ausschließen. Diese bleiben zur späteren Ausführung wartend; globale Sicherheitsfehler verhindern den gesamten Start.
+- Die Sensoren **Letzter Abschlussfehler** und **Profilhinweise** zeigen persistente Fehlercodes und deutsche Erläuterungen (`message`) pro Roboter.
+- Verfügbare Profiloptionen werden anhand der identifizierbaren Raumentitäten auf der aktiven Karte gefiltert. Nach einem Moduswechsel den Dialog erneut öffnen. Bereits konfigurierte Werte bleiben zur Korrektur auswählbar.
 
-After-school summaries require a confirmed afternoon planning slot and are limited to confirmed, managed open learning tasks due by that day. There is no message when no such work exists. Evening summaries include filtered relevant homework and managed open study tasks; completed study sessions can be counted. Optional positive summaries require actual observed study completion and no relevant open work, not merely an empty school calendar. No separate homework-completion congratulation is inferred from old source records.
+### Update von 0.1.5
 
-Receipts are persisted before sending to avoid repeated pushes on restart or after a timeout. An accepted send means the HA notification action returned successfully, not that the phone displayed the message. An unconfirmed attempt is visible in the diagnostic sensor; it is not retried that day. Empty summaries are considered evaluated for the day, so later-added events will be evaluated on the next eligible day. The old external exam automation must be disabled manually; this integration does not control it or deduplicate messages sent by other automations.
+Backup erstellen, Sammelversand deaktivieren, aktive Aufträge auflösen, Dateien ersetzen und Home Assistant neu starten. Die Integration nicht löschen. Bereits gespeicherte Intervalle werden unverändert übernommen. Die neuen Eingabefelder lesen den aktuellen Wert aus dem persistenten Auftragsspeicher; keine zusätzliche Number-Entität und kein manuelles Anlegen von Helfern. Speichern der Raumkonfiguration lädt die Integration wie bisher neu; aktive Reinigungen sollten deshalb vorher abgeschlossen sein.
 
-## Planning diagnostics and activity
+### Update von 0.1.4
 
-Each child's device now has timestamps for morning, afternoon, manual and feedback-triggered planning attempts, the next pending scheduled slot, status and reason, charged homework effort, confirmed open study minutes/tasks, completed study minutes, upcoming exams and the last child notification. The family device exposes the last parent-notification attempt. A scheduled slot can be overdue or estimated; it is not a guaranteed future execution time. Historical v0.1.4.2 date-only markers cannot reconstruct exact past timestamps, so those sensors start unknown until actual planning occurs. The next afternoon slot uses the latest timetable read and configured care floor; it is provisional when the timetable is missing.
+Backup erstellen, Sammelversand deaktivieren, aktive Aufträge auflösen. Dateien einschließlich `brand/` ersetzen und Home Assistant neu starten; Integration nicht löschen. Bestehende Entitäts-IDs, Reinigungsintervalle, Roboterzuordnungen und Sammelregeln bleiben erhalten. Neue optionale Felder werden rückwärtskompatibel gelesen. **Wichtig:** Bestehende manuelle Zuordnungen ohne Karten-ID werden bei Robotern mit numerischen Kartendaten nicht mehr ausgeführt. Vor dem Einschalten des Versands jeden solchen Raum über „Dreame-Raum erkennen“ (bestehenden Raum auswählen) oder „Raum bearbeiten“ auf die korrekte Karte und das korrekte Segment binden. Keine automatische Ableitung aus der gerade aktiven Karte. Zeitstempel und wartende Aufträge bleiben erhalten. Nach Prüfung des Updates den Versand wieder aktivieren.
 
-The status distinguishes successful plans, including legitimately empty plans, unconfirmed task changes, failed input/plan stages and interrupted runs. Plan-derived values are for today's latest recorded plan. Open study task counts and minutes and completed study minutes are refreshed by normal five-minute polling without creating assignments. The values carry snapshot timestamps and a stale flag when progress cannot be confirmed. Charged homework minutes remain estimates from the latest plan; they are not measured time. The two personal feedback sensors are disabled by default; enable them deliberately if other HA users may see the data. Operational activity is added to the HA logbook when its service and the corresponding entity are available. Activity messages contain status codes but no grade values, assignment text or feedback payloads. Parent-notification diagnostics refer to the latest recipient attempt, not a delivery confirmation for all phones.
+## Installation
 
+1. Den Inhalt dieses Repositorys nach GitHub in ein eigenes Repository `dodena_cleaning_manager` hochladen, oder den Ordner `custom_components/dodena_cleaning_manager` direkt unter `/config/custom_components/` kopieren. Für den Marketplace ist ein veröffentlichter GitHub-Link erforderlich; eine Katalogfreigabe liegt nicht vor.
+2. Home Assistant neu starten. Einstellungen → Geräte & Dienste → Integration hinzufügen → DODENA KATHARCH.
+3. Neue Installationen beginnen ohne Beispielräume. Über Konfigurieren Räume hinzufügen, HA-Bereiche übernehmen oder Dreame-Segmente auswählen. Pro Raum Hauptroboter und Segment-ID zuordnen. Segment 0 ohne Roboter bedeutet nicht zugeordnet.
+4. **Bei Robotern mit numerischen Karteninformationen muss die Karten-ID ausdrücklich zugeordnet sein.** Der Versand erfolgt nur auf der aktiven, bestätigten Karte. Ohne Karteninformationen ist eine manuelle Zuordnung für ältere Geräte möglich. Keine automatische Kartenumschaltung; Matter wird noch nicht unterstützt.
+5. Reinigungsintervalle (0–720 h, 0 deaktiviert) direkt beim Anlegen oder Bearbeiten von Räumen oder über den Number-Regler am Raumgerät setzen und bei Bedarf Aufträge anfordern. Neue Räume ohne angegebenes Intervall und der Sammelversand sind standardmäßig deaktiviert. Erst nach geprüfter Zuordnung den zentralen Schalter für automatischen Sammelversand einschalten.
 
-## Exam preparation overview (v0.1.6)
+## Verhalten
 
-Apply the v0.1.6 changed-file archive on top of v0.1.5 and restart Home Assistant. Existing managed task history is reused; the next eligible planning run re-evaluates today's work once under the new preparation policy. A manual `dodena_learning_manager.plan_now` can also be used. No reset of the local store is necessary.
+- Alle 15 Minuten zur lokalen Minute 00, 15, 30 oder 45: fällige Räume sammeln und bei Freigabe durch die Sammeloptimierung maximal einen Segmentbefehl pro zugeordnetem, verfügbarem Dreame-Roboter versenden. Nach vollständig bestätigtem Erfolg kann ein weiterer bereits wartender Sammelauftrag einmalig geprüft werden, sobald der Roboter wieder sicher angedockt und bereit ist. Die normalen Automatikregeln gelten auch dabei. Vor jedem Befehl werden Zeitfenster und Roboterstatus erneut geprüft; nicht ausgeführte Aufträge bleiben offen. Bei der Zeitumstellung werden wiederholte lokale Minuten anhand ihres UTC-Offsets getrennt behandelt.
+- Manuelle Anforderungen sammeln sich sofort; kein direkter Start. Mehrfache wartende Anforderungen pro Raum werden zusammengefasst. Neue normale Anforderungen während eines normalen aktiven Auftrags bleiben als Folgeanforderungen gespeichert. Bei aktiven Spezialaufträgen (separate Intervalle oder einmaliges Profil) werden neue Raumanforderungen abgelehnt, bis der Auftrag aufgelöst ist; so gehen unterschiedliche Auftragsinhalte nicht verloren.
+- Intervallprüfung läuft auch bei ausgeschaltetem Sammelversand weiter. Ohne bisherige Reinigung wird ein Raum mit positivem Intervall beim nächsten Termin fällig. Stornierung verschiebt die automatische Fälligkeit um das Intervall, ohne eine Reinigung vorzutäuschen.
+- Status und Aufträge liegen in `.storage/dodena_cleaning_manager.<entry_id>`; vor einem Befehl wird der aktive Sammelauftrag gespeichert. Bei Neustart während des Sendens oder einem unklaren Fehler bleibt der Auftrag gesperrt, statt blind erneut zu starten. Entfernen der Integration löscht den Speicher. Es wird keine Migration alter Helfer vorgenommen.
+- Ein angenommener Befehl, Rückkehr zur Station oder Zustand `idle` gilt nicht als Reinigungsnachweis. Die automatische Auswertung nutzt korrelierte Segmentdaten, Reinigungszähler, Historie und ggf. Dreame-Abschlussereignisse. Bereits eindeutig zugeordnete, gesendete Aufträge können nach einem Neustart weiter überwacht werden. Bei fehlendem Startnachweis, widersprüchlicher Historie oder ungültiger Korrelation ist keine automatische Erfolgsbestätigung möglich. Nach bestätigter Stationsruhe kann der Roboter ohne Erfolgsbuchung freigegeben werden. Bei nicht erreichbarem Roboter bleibt der Auftrag gesperrt; nach Wiederherstellung und sicherem Stillstand kann er aufgelöst werden.
+- Explizit konfigurierte Raumprofile werden vor dem Start über Dreame-Raumentitäten angewendet. Keine Raumbelegungslogik und keine automatische Kartenumschaltung. Nur die ausdrücklich erlaubte Aktivierung der individuellen Raumreinigung kann eine globale Einstellung ändern. Andere Automationen können parallel Roboterbefehle senden; diese Integration koordiniert nur eigene Aufträge.
+- Raumgeräte enthalten Zeitstempel für Anforderung, Reinigung, Stornierung, Saugen, Wischen und Fehlversuche, Ergebnissensoren und den frühesten Wiederholungsversuch sowie drei Binärsensoren, einen allgemeinen Intervallregler, drei Schaltflächen und einen Pausenschalter. Zentral: Warteschlange mit Raum-IDs, aktive Sammelaufträge mit Batch-ID, Status und vorhandenen Beobachtungsdaten, Versandschalter, Roboterfähigkeiten mit lesenden Diagnosedaten. Fälligkeit wird mindestens beim Viertelstunden-Prüftermin und bei jeder Datenänderung aktualisiert.
+- Raum-IDs bleiben bei Umbenennung stabil. Die Roboter-/Segmentzuordnung eines aktiven Raums lässt sich erst nach Auflösung des Auftrags ändern. Vor Änderungen der Zuordnung den Sammelversand ausschalten und aktive Aufträge abschließen. Räume ohne wartende oder laufende Aufträge können gelöscht werden. Mit dem Raumschalter lässt sich ein Raum pausieren, ohne seine Zuordnung oder Warteschlange zu verlieren.
 
-Each child's device adds six sensors:
+## Flexible Raumverwaltung
 
-| Sensor | Meaning |
+Einstellungen → Geräte & Dienste → DODENA KATHARCH → Konfigurieren:
+
+- **Raum hinzufügen / bearbeiten:** beliebige Raumzahl ohne feste Liste. Der intern aus dem Namen erzeugte Schlüssel bleibt bei späterer Umbenennung stabil. Ein Raum kann zunächst ohne Roboter eingerichtet werden.
+- **HA-Bereich übernehmen:** übernimmt den Namen eines bestehenden Bereichs und verknüpft das neue Raumgerät mit dessen Bereichs-ID. Die Roboterzuordnung erfolgt separat. Im Bearbeitungsdialog lässt sich der Bereich ändern oder entfernen; eine explizit konfigurierte Zuordnung wird beim Laden auf das eigene Raumgerät angewendet. Alte Räume ohne konfigurierte Bereichs-ID behalten ihre HA-Zuordnung.
+- **Dreame-Raum erkennen:** Roboter → Karte → Raum auswählen. Die Entitätsattribute `maps` und `rooms` werden anhand eindeutiger Kartennamen zusammengeführt. Auch nicht aktive Karten sind auswählbar. Einen bestehenden Raum neu zuordnen oder einen neuen Raum anlegen. Bei mehrdeutigen oder fehlerhaften Daten wird nicht geraten. Gleiche Segment-IDs auf unterschiedlichen eindeutig identifizierten Karten sind zulässig; alte ungebundene Zuordnungen mit derselben ID können die Zuordnung blockieren. Im Bearbeitungsdialog folgt bei geänderter oder bisher ungebundener Zuordnung eine Kartenauswahl; Segment 0 kann für die geführte Auswahl verwendet werden. Die Zahl der Räume bleibt flexibel. Der aktuelle Kartenname wird zur Anzeige verwendet; die numerische ID ist die stabile Zuordnung. Kartenumbauten mit unveränderter ID und Segmentnummer können nicht zuverlässig erkannt werden.
+- **Ersatzroboter verwalten:** pro Raum ein Hauptroboter und beliebig viele weitere Dreame-Roboter, jeweils mit eigenem Segment. Ersatzroboter werden in der Reihenfolge des Hinzufügens geprüft. Segment 0 entfernt einen Ersatzroboter. Um die Reihenfolge zu ändern, Zuordnung entfernen und in gewünschter Reihenfolge hinzufügen. Wenn der Hauptroboter beim Stundenlauf keinen Auftrag annehmen kann, wird der erste verfügbare und gültig zugeordnete Ersatzroboter ausgewählt. Die tatsächliche Auswahl bleibt für diesen Stundenlauf fest. Es wird nicht zwischen Robotern gewechselt, nachdem ein Befehl versucht wurde. Die Sammelregeln gelten für den ausgewählten Roboter; die Auswahl optimiert nicht global die Anzahl aller Roboterstarts. Ersatzroboter nur für denselben physisch erreichbaren Raum eintragen. Keine Mehrfachreinigung desselben logischen Raums. Positive Segment-ID für einen Ersatzroboter führt bei verfügbaren Kartendaten ebenfalls zur Karten-/Raumauswahl. Segment 0 entfernt weiterhin den Ersatzroboter. Ohne Kartendaten nur für ältere, eindeutig manuell konfigurierte Roboter verwenden.
+- **Raum aktiv:** persistenter Schalter am Raumgerät. Aus pausiert neue Anforderungen, automatische Fälligkeit, Sammelversand und Vorausschau. Wartende Aufträge, Zeitstempel und Intervalle bleiben erhalten. Manuelle Anforderungen an pausierte Räume werden abgelehnt; Stornieren ist weiterhin möglich. Während eines aktiven Auftrags kann der Raum nicht pausiert werden.
+- **Raum entfernen:** erst nach Stornieren/Abschluss aller Aufträge und expliziter Bestätigung. Entfernt die zugehörigen eigenen Registry-Entitäten und, wenn keine fremden Entitäten daran hängen, das Raumgerät. Die alten Zeitstempel bleiben intern archiviert. Der alte interne Raumschlüssel wird nicht neu verwendet; für einen neu angelegten Raum einen anderen eindeutigen Namen wählen. HA-generierte Entity-IDs können durch HA neu vergeben werden; alte Dashboards und Automationen bei Entfernung prüfen.
+
+Konfigurationsänderungen sind mit dem Sammelversand und Auftragsanforderungen synchronisiert. Die Laufzeitinstanz wird vor dem Anwenden geänderter Optionen bis zum automatischen Reload gesperrt. Falls HA die Optionen nicht übernimmt oder der Reload scheitert, Integration manuell neu laden. Falls ein externer Eingriff einen Raum mit offenen Aufträgen aus der Konfiguration entfernt, wird beim Laden sicherheitshalber abgebrochen, statt den Auftrag zu verwerfen; alte Konfiguration aus Backup wiederherstellen. Reguläre Sammelaufträge werden zur Viertelstunde geprüft; nach einem bestätigten Erfolg ist eine zusätzliche sichere Folgeprüfung möglich. Vorgemerkte manuelle Aufträge werden unabhängig davon verarbeitet.
+
+Quellen: https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/vacuum.py ; https://contributors.home-assistant.io/core/entities/registry/ ; https://github.com/home-assistant/core/blob/dev/homeassistant/helpers/device_registry.py
+
+## Individuelle Raumreinigungsprofile
+
+Unter **Konfigurieren → Raum bearbeiten / Raum hinzufügen** (auch bei direkter Dreame-Raumerkennung) stehen drei neue Einstellungen neben dem vorhandenen Reinigungsintervall zur Verfügung:
+
+| Einstellung | Auswahl |
 |---|---|
-| Total exam preparation | Estimated minutes from completed managed sessions for currently upcoming exams; per-exam details in `exams` attributes. |
-| Completed exam study sessions | Number of recorded completed sessions for upcoming exams. |
-| Current study phase | Common current phase, or multiple phases. |
-| Next estimated study session | Earliest date of a confirmed open session due today or a pedagogical estimate for a later day; no guarantee of future allocation. |
-| Preparation status | Descriptive evidence/feedback category; disabled by default. |
-| Knowledge status | Recent valid session feedback, unknown without it; disabled by default. |
+| Reinigungsart | Dreame-Einstellung übernehmen, nur saugen, nur wischen, saugen und wischen, erst saugen und dann wischen |
+| Reinigungsroute | Dreame-Einstellung übernehmen, Schnell (`quick`), Standard (`standard`), Intensiv (`intensive`), Tief (`deep`), je nach Geräteoptionen |
+| Wischfeuchtigkeit | 0 = übernehmen; 1–32 = gewünschter Wert, keine Prozentangabe |
 
-Totals are for upcoming exams in the 21-day planning window, not a lifetime total. Per-exam records are separated by calendar identity and supplied content scope. Older completed sessions without a scope can contribute only to the same exam identity. Confirmed completed evidence survives personal-list changes; open-task writes remain restricted to their configured targets. Previous source data, untracked study, and exact mastery cannot be reconstructed. Completion minutes are the planned estimates, not measured durations. Preparation sensors update after a plan and on normal progress polling; they are unknown until a current-day plan has produced a snapshot. Later-date estimates use current evidence and explicit rest days; future homework, school load, automatic rest decisions and new feedback can change the outcome. The detailed planning reason includes per-exam explanations, including review spacing, completed daily work, confidence feedback, workload, rest, task limits and deferred work. No extra tasks are created by diagnostic polling.
+Bestehende Räume übernehmen standardmäßig unverändert ihre Dreame-Einstellungen. Bei expliziten Profilen muss die individuelle Raumreinigung in Dreame (`switch.<robot>_customized_cleaning`) bereits aktiviert sein. Die optionale automatische Aktivierung pro Roboter ist standardmäßig aus; bei ausdrücklicher Freigabe wird der Schalter geprüft und aktiviert, aber nach der Reinigung nicht ausgeschaltet. Die konkrete Option und der Feuchtigkeitsbereich werden anhand der tatsächlichen Dreame-Raumentitäten des ausgewählten Roboters geprüft. Insbesondere „erst saugen, dann wischen“ kann global verfügbar sein, ohne als Raumoption verfügbar zu sein. Nicht unterstützte Optionen werden nicht stillschweigend ersetzt. Bei explizitem „nur saugen“ werden Wischparameter nicht übertragen; bei explizitem „nur wischen“ wird die Saugstärke nicht übertragen.
 
-Preparation and knowledge assessments are opt-in sensor entities. Other diagnostic sensors can expose subjects, dates, preparation counts and planning reason codes to HA users and Recorder. Enable or disable these according to your household's privacy needs. Grade-based prioritization continues to be optional; grades and educational levels do not create a mandatory time quota.
+### Erweiterte Parameter (0.1.8)
 
+| Feld | Werte / Bedeutung |
+|---|---|
+| Reinigungsdurchgänge | 0 = übernehmen; 1, 2 oder 3 innerhalb eines Auftrags (`1x`–`3x`) |
+| Saugstärke | übernehmen, leise, standard, stark, turbo |
+| Wassermenge | übernehmen, niedrig, mittel, hoch; alternativ zur numerischen Wischfeuchtigkeit |
+| Individuelle Wischroute (Mopping Settings) | übernehmen, aus, standard, intensiv, tief; nur bei öffentlicher Dreame-Raumentität `custom_mopping_route` |
 
-## Learning journal and preparation progress (v0.1.7)
+Die Wassermenge wird bei fehlender `water_volume`-Raumentität über die dreistufige `mop_pad_humidity`-Raumentität eingestellt (slightly_dry / moist / wet). Eine mehrdeutige oder nicht verfügbare Entität wird nicht durch einen anderen Schreibweg umgangen. Wassermenge und numerische Feuchtigkeit können nicht gleichzeitig explizit eingestellt werden. Ebenso sind die normale Reinigungsroute und die individuelle Wischroute alternative Parameter. Zum Wechsel des Parameters zuerst den anderen Wert auf Übernehmen (bzw. 0) setzen. Ohne öffentliche `custom_mopping_route`-Raumentität die individuelle Wischroute auf Übernehmen lassen. Reinigungsrouten sind modusabhängig und können beim kombinierten Saugen und Wischen nicht verfügbar sein. Der rohe, zusammengesetzte Shortcut-Wert `mopping_settings` wird nicht geschrieben; er besitzt keine verifizierte öffentliche, universelle Schreibschnittstelle. Die Wischroute steuert den unterstützten Teil dieses Werts über die Herstellerintegration. Die tatsächliche Verfügbarkeit wird vor jedem Versand geprüft. Feuchtigkeit wird vor der Route eingestellt, danach werden alle Einstellungen gemeinsam geprüft.
 
-The journal records **observed** managed task completions independently of the personal To-do list. Reopening an item invalidates its previous evidence; deleting an uncompleted task does not count as study. Existing completed records are imported when available. It cannot reconstruct old deleted or unobserved completions, unknown subjects/methods, or missing historical exam metadata. Managed durations are estimates; manually logged durations are reported actual minutes, not measured by a timer. The journal uses the same private local integration store. Daily progress snapshots are recorded on actual planning/observation days, not fabricated for missed days. An exam is archived by date; this does not prove attendance. A changed exam identity or content scope does not inherit mastery automatically.
+Nach Freigabe und persistenter Reservierung eines Sammelauftrags werden die gewünschten Raumparameter über `select.select_option` und `number.set_value` eingestellt und anhand der HA-Zustände überprüft. Die Entitätszuordnung verwendet die Dreame-Registry-Unique-ID und das zugehörige Gerät sowie den Config-Eintrag, nicht frei umbenennbare Entity-IDs. Bei numerisch bestätigter aktiver Karte, verfügbaren Optionen, erfolgreicher Vorbereitung und weiterhin gültiger automatischer oder manueller Versandfreigabe folgt genau ein `vacuum_clean_segment`-Befehl für alle ausgewählten Räume. Unterschiedliche Profile führen nicht zu Einzelstarts. Bei Fehlern vor dem Reinigungsbefehl bleiben die Aufträge wartend; Details stehen im HA-Protokoll. Ein bereits ausgelöster Reinigungsbefehl mit unklarem Ergebnis wird nach bestätigter Stationsruhe sicher zurückgestellt oder manuell geprüft.
 
-Under **Developer tools → Actions**, administrators can read the journal and manage its data:
+**Hinweis:** Dreame speichert geänderte Raumparameter dauerhaft, auch wenn ein späterer Vorbereitungsschritt scheitert. „Übernehmen“ bedeutet keine weiteren Änderungen, nicht Wiederherstellung früherer Einstellungen. Raumprofilparameter werden nicht automatisch zurückgesetzt. Temporär geänderte Kartenreihenfolgen werden separat wiederhergestellt. Die HA-Zustandsprüfung ist keine unabhängige physische Bestätigung; externe Änderungen in der Dreame-App können nicht atomar ausgeschlossen werden. Keine automatische Kartenumschaltung, keine Änderungen an globaler Saugstärke, Moppwäsche, CleanGenius oder sonstigen globalen Einstellungen. Ersatzroboter verwenden dieselben logischen Raumprofile, sofern unterstützt; andernfalls bleibt der Sammelauftrag offen. Kein automatischer Wechsel zu einem anderen Roboter im selben Zeitfenster nach fehlgeschlagener Vorbereitung.
+
+Update: Backup erstellen, Sammelversand deaktivieren, aktive Aufträge abschließen, Dateien aktualisieren und HA neu starten. Bestehende Räume und Intervalle bleiben erhalten. Zuerst ein kleines Profil mit aktivierter individueller Raumreinigung testen. Erst dann automatischen Versand wieder aktivieren.
+
+Referenzen: https://dv.tasshack.com/guide/entities/room-entities ; https://github.com/Tasshack/dreame-vacuum/discussions/1115
+
+## Reinigungsintervalle in der Raumkonfiguration (0.1.6)
+
+- **Raum hinzufügen / Raum bearbeiten:** Eingabefeld „Reinigungsintervall (h, 0 = aus)“. Bei bestehenden Räumen wird der aktuelle gespeicherte Wert vorgeschlagen, bei neuen Räumen 0. Zulässig sind ganze Stunden von 0 bis 720.
+- **HA-Bereich übernehmen:** Intervall direkt beim Anlegen setzen (Standard 0).
+- **Dreame-Raum erkennen:** optionales Intervall bei der Segmentauswahl; leer bedeutet bestehendes Intervall unverändert lassen bzw. bei neuem Raum 0. Beim mehrstufigen Anlegen/Bearbeiten bleibt der zuvor eingegebene Wert im Entwurf erhalten, bis die Zuordnung bestätigt wird.
+- Der vorhandene Number-Regler bleibt dieselbe Entität. Die Konfigurationsänderung wird beim erfolgreichen Reload einmalig im persistenten Speicher angewendet. Spätere Änderungen am Number-Regler werden durch einen Neustart nicht überschrieben. Ohne explizite Intervalländerung wird kein neuer Aktualisierungseintrag erzeugt.
+- 0 deaktiviert nur die automatische Fälligkeit, nicht bereits wartende Aufträge. Eine Änderung löst keinen sofortigen Roboterstart aus. Die Auftragsprüfung erfolgt alle 15 Minuten; Sammeloptimierung, Kartenprüfung und manuelle Anforderungen bleiben unverändert.
+
+## Dreame-Rückmeldung und Fähigkeiten (0.1.5)
+
+- Der zentrale Sensor **Roboterfähigkeiten** zeigt pro konfiguriertem Roboter die gespeicherten Karten, Segmente und verfügbaren Zustands-/Stationsdaten. Reinigungsmodus-Optionen und Waschflächen/-zeitgrenzen werden angezeigt, sofern die Entitäten die entsprechenden Informationen liefern. Die Attribute `segment_attributes` zeigen, ob aktuell Werte vorliegen, nicht ob die Firmware die Funktion grundsätzlich unterstützt.
+- Raumprofile aus vorhandenen Shortcuts werden lesend angezeigt (keine Zonenkoordinaten, keine automatische Anwendung und keine Änderung von Shortcut-Einstellungen). Kein Start von Shortcuts. Der Segmentbefehl nutzt die aktuellen Dreame-Einstellungen; explizite DODENA-Raumprofile werden seit 0.1.7 zuvor angewendet.
+- Vor Versand auf einer bestätigten numerischen Karte werden Reinigungszähler und letzter Historienzeitpunkt gespeichert, falls verfügbar und die Segmentattribute am Dock leer sind. Bei einem Konflikt vor dem Senden wird der Auftrag zurückgestellt.
+- Zweimal pro Minute (:15 und :45) werden ausschließlich lokale HA-Zustände gelesen. Für eine automatische Bestätigung muss während `cleaning` exakt die angeforderte Segmentmenge beobachtet worden sein. Zudem müssen Zähler (+1), neue zeitlich passende Historie vom Typ `Room cleaning`, Karten-ID und abschließender Auftragsstatus zusammenpassen. Bei einzelnen Räumen ist eine exakt beobachtete Segmentzuordnung zusammen mit passender positiver Historie, Zähler und Abschlussstatus ausreichend. Bei mehreren Räumen sind positive Segmentdaten oder ein eindeutig passendes Dreame-Abschlussereignis mit zusätzlicher Historienkorrelation nötig. `skipped_segments` und `blocked_rooms` haben Vorrang. Ein global als beendet gemeldeter Auftrag beweist nicht, dass alle Räume sauber sind.
+- Eindeutige Einzelergebnisse werden auch bei nur teilweise geklärten Sammelaufträgen verbucht. Nicht gereinigte Räume werden mit ursprünglicher Wartezeit neu eingeplant und bleiben bis zum Ende der ursprünglichen Reservierung gesperrt. Nicht ausreichend belegte Ergebnisse werden erst nach sicherer Stationsruhe zurückgestellt oder manuell aufgelöst. `last_success` nutzt bei verlässlicher Korrelation den beobachteten Abschlusszeitpunkt, sonst den Bestätigungszeitpunkt; dies ist nicht der exakte physische Endzeitpunkt jedes Raums.
+- Nach einem Neustart oder einer unterbrochenen/mehrdeutigen Beobachtung wird nicht blind bestätigt oder erneut gesendet. Ein Neustart kann bei gültigem, gespeichertem Versandnachweis die Beobachtung fortsetzen; eine noch fehlende Segmentzuordnung braucht einen neuen exakten Start- oder Abschlussnachweis. Ungültige oder nicht verifizierbare Aufträge bleiben bis zur sicheren Wiederherstellung oder manuellen Prüfung gesperrt; ungültige Evidenz wird nicht wieder als gültig markiert. Parallel ausgelöste Herstellerbefehle lassen sich nicht mit einer garantierten externen Auftrags-ID unterscheiden; für den Test keine anderen Reinigungen starten.
+- Die automatische Auswertung ist bewusst konservativ. Segmentattribute können im Ruhezustand leer sein; ihre Verfügbarkeit im Betrieb hängt vom Gerät ab. Sind diese Werte auch im Betrieb nicht verfügbar, sind keine automatischen Erfolgsbestätigungen möglich; die sichere Wiederherstellung hängt von den verfügbaren Stations- und Aufgabeninformationen ab. Tatsächliche Shortcut-Profilanwendung, automatische Kartenwechsel, Raumfläche-Import und Matter sind nicht implementiert.
+
+Dokumentation: https://dv.tasshack.com/guide/services/vacuum-services und https://dv.tasshack.com/guide/entities/room-entities.
+
+## Sammeloptimierung (seit 0.1.2)
+
+Einstellungen → Geräte & Dienste → DODENA KATHARCH → Konfigurieren → **Sammeloptimierung je Roboter**. Mindestens ein Raum muss einem Roboter zugeordnet sein. Die Einstellungen gelten unabhängig pro Roboter; die Raumfläche und abweichende Wartezeit werden in der jeweiligen Raumkonfiguration gepflegt.
+
+| Einstellung | Standard | Wertebereich / Bedeutung |
+|---|---:|---|
+| Sammeloptimierung aktiv | Ja | Aus = Versand offener Räume zur Viertelstunde ohne Mindestfreigabe, unter Beachtung der Obergrenze |
+| Mindestanzahl Räume | 3 | 1–255 |
+| Maximale Wartezeit | 4 h | 1–720 h |
+| Mindestfläche | 0 m² | 0–10.000 m²; 0 deaktiviert |
+| Maximale Räume pro Auftrag | 0 | 0 unbegrenzt, sonst mindestens Mindestanzahl |
+| Dringende Aufträge erlauben | Ja | Freigabe bei Dringlichkeit zum nächsten regulären Termin |
+| Vorausschau | 0 h | 0–720 h; 0 deaktiviert; nur allgemeine Intervalle |
+| Startzeitfenster | Aus | Optional täglich; Beginn inklusiv, Ende exklusiv, lokale HA-Zeit |
+| Raumfläche | 0 m² | 0–10.000 m²; unbekannte Fläche zählt nicht mit |
+| Abweichende Wartezeit pro Raum | 0 h | 0 = Roboterstandard, sonst 1–720 h |
+
+Die Freigabekriterien sind **ODER**-verknüpft: Mindestanzahl, konfigurierte Mindestfläche der wartenden Räume, abgelaufene Wartefrist oder zugelassener dringender Auftrag. Die Wartefrist ist ein Freigabekriterium, keine garantierte Startzeit: Automatisch wird alle 15 Minuten geprüft; bis zur nächsten Prüfung können nach Fristablauf 15 Minuten vergehen; belegte Roboter, Obergrenzen, ausstehende Bestätigung oder Fehler können weiter verzögern. Überfällige Räume haben Vorrang, danach dringende und anschließend die frühesten Fristen. Die Obergrenze gilt für die gesamte tatsächlich ausgewählte Segmentliste. Ein nicht versendeter Raum bleibt in der Warteschlange. Die Mindestfläche bezieht sich auf die wartenden Räume vor Anwendung der Obergrenze, nicht auf eine garantierte gereinigte Fläche.
+
+Bei aktiviertem automatischem Dreame-Moppwechsel gelten die Freigabekriterien je Moppart. Ein Auftrag wird auch unter der Mindestanzahl freigegeben, sobald bis zur ersten Wartefrist in dieser Gruppe kein weiterer Raum mit derselben Moppart an einem erlaubten Sammeltermin hinzukommen kann. Fälligkeit, Startzeitfenster und Wiederholungswartezeiten fließen in diese Prüfung ein. Ein offener Raum mit Mopp A und zwei offene Räume mit Mopp B ergeben einen Einzelraumauftrag für A und einen Sammelauftrag für B. Die Aufträge laufen nacheinander. Reine Saugaufträge werden separat gesammelt. Ist eine Moppzuordnung auf der aktiven Karte nicht lesbar, bleibt der betroffene Raum wartend.
+
+Vorausschau berücksichtigt nur das allgemeine Intervall, keine getrennten Saug-/Wischintervalle. Sie ergänzt **nur einen bereits freigegebenen Auftrag** um zugeordnete, demnächst fällige Räume mit bestätigter früherer Reinigung und ohne spätere Stornierung. Bei getrennten Moppaufträgen muss die Moppart übereinstimmen. Sie erzeugt keinen eigenständigen Start. Bei abgebrochenem Versand vor dem eigentlichen Befehl werden vorgezogene Räume zurückgesetzt. Nach einem tatsächlich versuchten Befehl gelten sie als reguläre Aufträge und können bei fehlgeschlagener Reinigung erneut eingeplant werden. Das kann bei großem Vorlauf zu häufigeren Raumreinigungen führen.
+
+Beispiel: Küche 08:05, Bad 08:50, Esszimmer 09:40 → eine Prüfung spätestens zur nächsten Viertelstunde nach Freigabe, sofern der Roboter bereit ist. Aufträge für andere Roboter zählen nicht dazu. Wiederholte Anforderungen erhöhen die Raumanzahl nicht. Eine dringende Wiederholungsanforderung stuft den vorhandenen Auftrag hoch und erhält dessen ID und Wartebeginn.
+
+Ziel sind weniger separate Starts und damit weniger potenzielle Moppwaschzyklen. Zwischenwäschen werden weiterhin vom Dreame-Gerät bestimmt. Es werden weder Wasserverbrauch gemessen noch Moppwascheinstellungen verändert. Seit 0.1.7 können explizite Raumreinigungsprofile vor einem Sammelauftrag über die Dreame-Raumentitäten angewendet werden. Separate Saug- und Wischintervalle werden seit 0.1.9 bei der Fälligkeit berücksichtigt.
+
+### Update von 0.1.1
+
+Vor dem Update Home Assistant sichern, den automatischen Versand deaktivieren und aktive Aufträge auflösen. Dateien ersetzen, HA neu starten, Integration nicht löschen. Vorhandene Raum-IDs, Entitäts-IDs, Intervalle, wartende und aktive Aufträge bleiben im bisherigen Speicherformat erhalten. Alte wartende Aufträge werden als nicht dringend behandelt, ihr ursprünglicher Zeitstempel dient als Wartebeginn. Neue Einstellungen verwenden die oben genannten Standardwerte, auch bei vorhandenen Robotern; der zentrale Versandschalter behält seinen gespeicherten Zustand. Für unverändertes bisheriges Verhalten Sammeloptimierung pro Roboter ausschalten. Nach Überprüfung wieder aktivieren.
+
+## Jetzt reinigen (0.1.8)
+
+Am zentralen Verwaltungsgerät gibt es einen Button für die gesamte Warteliste sowie einen Button pro zugeordnetem Roboter. Die Aktion `clean_now` ist ebenfalls verfügbar. Sie startet ausschließlich bereits wartende, freigegebene und gültig zugeordnete Räume; sie sammelt keine neu fälligen Räume und zieht keine vorausschauenden Räume vor. Der automatische Versandschalter, reguläre Zeitfenster und reguläre Wiederholungswartezeiten werden bei dieser ausdrücklichen manuellen Anforderung umgangen. Eine konfigurierte maximale Raumzahl gilt weiterhin. Die vorgemerkten Auftrags-IDs werden nach Moppart gruppiert und nacheinander abgearbeitet, ohne laufende Reinigungen zu unterbrechen. Neu fällige Aufträge werden nicht in die manuelle Vormerkung aufgenommen. Ein bereits versuchter Auftrag wird bei einem Fehlschlag nicht automatisch erneut manuell gestartet; er bleibt in der normalen Warteliste. Bei belegtem Roboter, falscher Karte, fehlender Bereitschaft oder ungeklärtem aktivem Batch erfolgt kein Start. Nicht ausführbare Vormerkungen bleiben bis zur Abarbeitung, Stornierung oder Deaktivierung des Raums erhalten. Bei einer bekannten Dreame-Signaturinkompatibilität gilt eine automatische Sperrfrist von sechs Stunden; ein erneuter ausdrücklicher Druck auf „Jetzt reinigen“ erlaubt eine weitere Prüfung. Die HA-Entitätsberechtigungen gelten für die Buttons; der integrationsweite Dienst wird als Admin-Service registriert.
+
+Alle Roboter:
 
 ```yaml
-action: dodena_learning_manager.get_journal
-data:
-  child: Lukas
-  limit: 50
+action: dodena_cleaning_manager.clean_now
 ```
 
-The response contains exam IDs, activity IDs, totals and grade links. Add `exam_id` to retrieve one exam and its daily progress history. Use `offset` and `limit` (1–100) for pages. Full data is not exposed as entity attributes. `method_comparisons` reports descriptive grade averages for comparable archived examinations; methods may overlap and these data do not establish causality.
+Nur ein Roboter:
 
 ```yaml
-action: dodena_learning_manager.set_journal_topics
+action: dodena_cleaning_manager.clean_now
 data:
-  child: Lukas
-  exam_id: YOUR_JOURNAL_EXAM_ID
-  topics: "Vokabeln Kapitel 3; Grammatik Kapitel 3"
+  robot: vacuum.herbert
 ```
 
-Replace these example topics with the teacher's actual syllabus. The integration also recognizes a single explicit `Themen:`, `Prüfungsstoff:` or `Topics:` line in the calendar description; separate topics with semicolons. It does not infer a curriculum from subject names. Use `set_goal_exemption` with `exam_id`, `topic` and a documented `reason` to exclude an unnecessary topic, or an empty reason to revoke the exemption. An exemption is not recorded as performed work.
+## Gezielte Sofortreinigung und Zeitpläne (0.1.9)
+
+### Drei unterschiedliche Sofortaktionen
+
+- **Raum jetzt reinigen** am Raumgerät: fordert den ausgewählten Raum an und versucht ausschließlich diesen Raum zu starten. Die übrige Warteliste wird nicht mitversendet. Ein bereits laufender Raum wird nicht erneut eingeplant.
+- **Jetzt reinigen** am Verwaltungsgerät oder roboterbezogen: versucht den Versand der bereits wartenden Räume.
+- **Alle Räume jetzt reinigen** am Verwaltungsgerät: fordert alle aktiven, zugeordneten Räume an, unabhängig von deren Intervall. Pausierte, unzugeordnete und bereits aktive Räume werden nicht neu angefordert. Vorhandene einmalige Profile werden dabei nicht überschrieben.
+
+Die Einzelraum-Sofortaktion speichert einen priorisierten Auftrag persistent, umgeht bei ausdrücklicher manueller Anforderung Pausierung, Zeitfenster und Wiederholungswartezeit und wartet auf den Abschluss der laufenden Reinigung. Ein neuer Auftrag beginnt erst bei sicherer Roboterbereitschaft und freiem Raumzugang. Die zentralen Aktionen beachten weiterhin die regulären Freigabebedingungen.
 
 ```yaml
-action: dodena_learning_manager.log_study
+action: dodena_cleaning_manager.clean_room_now
 data:
-  child: Lukas
-  subject: Französisch
-  date: "2026-12-12"
-  minutes: 12
-  method: retrieval
-  exam_id: YOUR_JOURNAL_EXAM_ID
-  topic: Vokabeln Kapitel 3
-  evidence_type: self_check
-  correct: 5
-  questions: 5
+  room: kuche
 ```
 
-Omit `exam_id` for independent subject study without a specific exam; it still contributes to today's workload. Omit scores and use `answer: secure`, `practice`, `help` or `unknown` as appropriate. `confidence` is a subjective estimate, `self_check` a learner-reported check and `external_check` an administrator-reported external check. Optional `activity_id` beginning with `manual_` is an idempotency key. `update_study` replaces the manual entry using the same fields and its ID; `delete_study` removes a manual entry, not a school or managed task. The `log_own_study` action permits authenticated learners to record their own study only if the selected child's verified Companion App registration belongs to that unique Home Assistant user; it cannot report external checks or read other children's journals. A dashboard form can call that action with the authenticated user's context; this release does not install a custom frontend.
+```yaml
+action: dodena_cleaning_manager.clean_all_now
+```
 
-From v0.1.7.1, corrections and deletions of manually recorded activities are reflected in the daily workload and session counts on the next planning or progress reconciliation. Previously charged entries for another date are removed from today’s allowance. Correcting a journal entry does not automatically create replacement assignments. Managed task effort already observed today is still reserved to protect against over-allocation.
+### Einmalige Reinigungsparameter
 
-Use `set_journal_retention` (`child`, `days`, 30–1095; default 730 days) for the journal's rolling retention. Other HA stores and existing ownership records have independent lifecycles; lowering retention is not a global deletion of school or Recorder data. Use `link_journal_grade` with `child`, `exam_id`, `grade_id` to link a matching grade explicitly; an empty grade ID removes the explicit link. Grade entry is still managed in the grade book. Archived results do not retroactively change recorded study. An optional method preference when grade-based planning is enabled requires at least three comparable graded exams for each of two suitable methods and a difference of at least half a grade point. This is a conservative observational tie-breaker, not evidence of cause, and does not increase duration.
+Die Aktionen `request_cleaning` (sammeln) und `clean_room_now` (gezielt starten) akzeptieren optionale einzelne Profilfelder im Aktionseditor oder alternativ ein Objekt `profile` in YAML. Beispiel, wenn Saugstärke und Durchgänge im normalen Raumprofil ausdrücklich eingestellt sind:
 
-### Progress indicators
+```yaml
+action: dodena_cleaning_manager.request_cleaning
+data:
+  room: kuche
+  profile:
+    suction_level: turbo
+    cleaning_times: 2
+```
 
-- Actual preparation percentage describes the currently required process/goal milestones, not knowledge mastery. For explicit topics, three milestones per topic represent work, substantive practice/reported check and confirmation. A successful delayed self-check or reported external check can close a goal; justified exemptions close goals without inventing work. New gaps can reopen them. For unknown topics, four generic process milestones replace topic-specific percentages; a single completed task or confidence reply is not confirmation of the entire syllabus.
-- The orientation target starts from the first observed preparation day (at most 21 days before the exam), reaches 100% on the day before the exam and never creates a compulsory backlog. The actual percentage never increases solely because time passes. It may remain below 100% at the exam.
-- Enable the journal sensors in the child's device entity registry. They are disabled by default to avoid exposing personal data. Progress sensors show the nearest upcoming exam and bounded per-exam values in attributes; topic percentages are unavailable when topics are unknown. Weekly/monthly/school-year totals are recorded minutes, not performance rankings.
-- Feedback uses at most three actionable buttons for Android compatibility. For suitable retrieval/application/review tasks a short self-check is included in the allocated time, and the notification asks for the reported result; it is not an extra exercise or an automatically graded test. No reply is necessary. Immediate replanning never fills the freed space with new assignments. Existing age, timetable, homework, overload and rest-day constraints still apply.
+Zulässige Schlüssel: `cleaning_mode`, `cleaning_route`, `wetness_level`, `cleaning_times`, `suction_level`, `water_volume`, `custom_mopping_route`. Die Werte entsprechen den normalen Raumprofilen. Für tatsächlich veränderte Felder müssen sowohl Ausgangs- als auch Zielwert explizit konfiguriert sein (kein Wechsel von oder zu `inherit` bzw. 0). Dies verhindert ein ungewolltes späteres Übernehmen des geänderten Werts. Unbekannte oder widersprüchliche Felder werden abgewiesen. Die Änderung wird auftragsbezogen gespeichert und bei Fehlschlag für diesen Auftrag erneut verwendet. Ein bestehender normaler wartender Auftrag kann durch die explizite Profilaktion angepasst werden; inkompatible Spezialaufträge müssen zuvor storniert oder abgeschlossen werden. Das reguläre DODENA-Raumprofil wird nicht verändert und beim nächsten entsprechenden regulären Auftrag erneut angewendet. Dreame selbst speichert Einstellungen dauerhaft; kein unmittelbarer Geräte-Rollback nach Ende oder Stornierung. Bei zwischenzeitlichen externen Reinigungen können die geänderten Dreame-Werte noch wirksam sein.
 
+### Getrennte Saug- und Wischintervalle
 
-## Timetable deadlines and parallel exam preparation (v0.1.8)
+Im Raumdialog zusätzlich **Saugintervall** und **Wischintervall** (je 0–720 ganze Stunden) einstellen. Sind beide 0, gilt das allgemeine Reinigungsintervall. Sobald eines positiv ist, gilt ausschließlich die separate Terminplanung; das andere Intervall kann 0 sein. Eine explizite normale Reinigungsart ist Voraussetzung. Manuelle Raumanforderungen verwenden das normale Profil, außer bei ausdrücklich gewähltem einmaligem Profil.
 
-### Homework deadlines
+Beispiel: Küche saugen alle 24 h, wischen alle 48 h. Sind beide fällig, wird ein kombinierter Auftrag geplant (bei normaler Reinigungsart `mopping_after_sweeping` entsprechend nacheinander); sonst nur der fällige Modus. Unterschiedlich fällige Räume können weiterhin in einem Sammelauftrag kombiniert werden. Nur unterstützte Dreame-Raummodi werden ausgeführt. Der Sensor „Letztes bestätigtes Saugen“ bzw. „Letztes bestätigtes Wischen“ speichert den korrelierten Abschlusszeitpunkt der jeweiligen erfolgreichen Reinigungsart, soweit bestimmbar, sonst den Bestätigungszeitpunkt. Eine reine Saugfahrt setzt das Wischintervall nicht zurück. Alte bzw. geerbte Reinigungsmodi ohne gesicherten expliziten Modus werden nicht nachträglich als Saugen oder Wischen gewertet. Ohne bisherigen Einzelzeitstempel wird der jeweilige Modus beim nächsten regulären Prüftermin fällig. Stornieren verschiebt beide getrennten Fälligkeiten, ohne einen Reinigungserfolg einzutragen. Vorausschau wird für getrennte Intervalle nicht angewendet. Die separaten Intervalle werden im Raumdialog gespeichert; die bisherige Number-Entität steuert nur das allgemeine Intervall.
 
-Explicit school deadlines are authoritative. For homework without one, WebUntis `date_assigned` and `subject`, or the dated Schulmanager homework title and subject, provide an anchor for the next matching timed lesson. Known subject aliases are matched exactly, not by arbitrary substrings; cancellations and all-day events are excluded. When the assignment contains a reliable time, later lessons on the same day are eligible; with a date only, lessons on the assignment day are excluded. The lookup covers available timetable events from up to 45 days in the past through 56 days ahead. A source may supply less history or fewer future events. An already past inferred deadline is frozen, not rolled to each new lesson; a covered future deadline can be revised if the class changes. When the relevant calendar history, assignment date, or subject is missing, the established undated/listing-date rules apply rather than reviving old work. Inferred dates are planning metadata and may also be written to a uniquely matched open personal homework copy (see below). Original homework and explicit deadlines are protected. The age and planning horizon use inferred dates where available; the charged daily estimate still uses its existing high-water protection. The homework effort sensor and manual planning response expose inferred deadline dates and counts (source records, not necessarily today's included tasks).
+### Erlaubtes Startzeitfenster
 
-### Parallel preparation
+Unter Sammeloptimierung je Roboter das Zeitfenster aktivieren und Beginn/Ende im Format `HH:MM` eingeben, z. B. `08:00` bis `20:00`. Über Mitternacht laufende Fenster sind möglich. Automatische und zentrale manuelle Sammelstarts außerhalb des Fensters sind gesperrt; explizite Einzelraum-Sofortaufträge sind ausgenommen; wartende Anforderungen werden gespeichert. Die Endzeit ist exklusiv und ein laufender Auftrag wird nicht abgebrochen. Die Regel bezieht sich auf die Home-Assistant-Zeitzone, einschließlich Zeitumstellung. Ein Start am Rand des Fensters wird vor dem Senden erneut geprüft.
 
-The 21-day preparation window remains in place. Exams tomorrow have absolute priority. Within the other urgency bands, the planner uses journal progress, lack of previous preparation, and actual competition on prior dates. Two eligible deferral days since the previous confirmed assignment/completion lift an exam into the next-most-urgent band. A five-minute regular allowance may be reserved for another eligible exam when the available budget and session count permit it. Flexible headroom remains restricted to exams within seven days; it may be spent on a near exam while protecting the regular allowance for a later exam. A rest day, overload, positive feedback, completed preparation, review spacing, no available budget or an unconfirmed task is not a reason to force additional work. These are configurable-policy-compatible scheduling heuristics, not scientific time targets.
+### Gerätespezifische Feuchtigkeitssteuerung
 
-The planning reason `other_exam_priority` and `deferred_days` distinguish competition from insufficient budget or a review interval. The journal's exam records contain `deferred_days` and `assignment_days`; retries on the same day do not artificially age an exam. The data are scoped to the exact exam and content identity and follow journal retention. The history starts with observed decisions after this update; earlier missing decisions cannot be reconstructed.
+Bei vorhandener eindeutiger Raumzuordnung auf der aktiven Karte wird anhand der registrierten Dreame-Raumentitäten zwischen numerischer Feuchtigkeit und grober Wassermenge unterschieden. Bei bekannter numerischer Steuerung wird die nicht konfigurierte grobe Alternative ausgeblendet (und umgekehrt). Bereits gesetzte Werte bleiben zur Korrektur sichtbar. Bei unbekannter Zuordnung, inaktiver Karte oder Ersatzrobotern können beide Eingaben erscheinen; nach Auswahl der aktiven Karte den Raum erneut bearbeiten. Keine automatische Umrechnung zwischen 1–3 und 1–32. Stationswasser und Moppwäsche werden nicht gesteuert.
 
-### Clean To-do descriptions
+## Automationsaktionen
 
-Confirmed managed tasks with retained ownership records are migrated during normal observation/planning. Only the marker line is removed; the visible study description, task UID and completion status are preserved. New tasks use a temporary marker for unambiguous creation recovery and remove it after confirmation. A timeout does not trigger a second creation. Older entries without retained ownership records are not modified; entries without a confirmable due date or with conflicting evidence may keep their marker. If a confirmed entry is externally edited so its content no longer matches the durable signature, the integration stops reconciliation rather than risk updating/deleting a foreign item. Do not manually change managed descriptions, titles or dates; check them off normally. Back up the integration store and To-do lists before upgrading. An older version expects visible markers, so a rollback requires restoring matching pre-upgrade data rather than simply installing the old code.
+Die integrationsweiten Aktionen erfordern bei direkten Benutzeraufrufen Administratorrechte; HA-interne Automationen ohne Benutzerkontext bleiben möglich. Raum-Schaltflächen verwenden die normalen HA-Entitätsberechtigungen. `successful_rooms` muss eine Liste sein.
 
+```yaml
+action: dodena_cleaning_manager.request_cleaning
+data:
+  room: kuche
+  urgent: true  # optional, default false; kein sofortiger Start
+```
 
-## MATHEMARCH sidebar and connected learning
+```yaml
+action: dodena_cleaning_manager.cancel_request
+data:
+  room: kuche
+```
 
-### Sidebar
+Nur tatsächlich erfolgreich gereinigte Räume bestätigen. Die Batch-ID aus dem Attribut `batches` des zentralen Sensors kopieren; der Roboter muss sich im Zustand `idle` oder `docked` befinden und die Reinigung tatsächlich beendet sein. Nicht bestätigte Räume werden neu eingeplant, bestehende Folgeaufträge bleiben erhalten. Die leere Liste `[]` bedeutet kein Raum erfolgreich. Ein alter Batch kann nicht versehentlich einen neueren bestätigen.
 
-Open **MATHEMARCH** in the Home Assistant sidebar (path `/dodena_mathemarch`).
-The panel contains a family overview, daily plan, searchable learning journal by
-subject and exam, exam progress with target/actual history, and weekly screen time.
-Administrators see all profiles, can manage journal topics, delete manual entries,
-and explicitly link individual phase6 activities to an exam and topic. A learner
-can see only their own profile and register their own learning activities. In
-**Options → Sidebar access**, assign the learner's HA user ID, or use an existing
-verified Mobile App user binding. An unassigned or ambiguously assigned
-non-administrator is denied access. This panel does not change Home Assistant's
-global permissions for other entities, dashboards or To-do lists.
+```yaml
+action: dodena_cleaning_manager.resolve_batch
+data:
+  robot: vacuum.beispiel
+  batch_id: "HIER_TATSAECHLICHE_BATCH_ID_EINTRAGEN"
+  successful_rooms:
+    - kuche
+    - bad
+```
 
-### Homework copy deadlines
+## Architektur
 
-When no explicit school deadline exists, use the next matching timetable lesson
-after the assignment date. The school source's date is authoritative.
-An external automation may continue creating homework copies. MATHEMARCH can
-set the missing due date of an existing open personal copy with an exact
-`[Untis:ID]`, `Untis-ID: ID` or `[Schulmanager:UID]` marker on its own
-description line. Copies with an existing date, conflicting markers, multiple
-matches, completion, or managed preparation-task ownership are not changed.
-A future inferred date can be revised only when MATHEMARCH previously set and
-confirmed that exact date and the copy identity and content still match.
-If a service call has an uncertain outcome, the proposed date is retained for
-read-back rather than blindly rewriting it. No copy is created by MATHEMARCH.
-
-### DODENA phase6
-
-Install or update the separate DODENA phase6 integration to **v0.1.4 or newer**
-with local learning snapshot schema 1. Configure the phase6 account there,
-then select **Options → phase6** and assign each child individually to their
-phase6 profile. Optionally map each vocabulary collection to a school subject.
-MATHEMARCH reads the cached local snapshot; no second login is needed.
-Cumulative activity for a collection/day is updated in place, preserving
-actual seconds and card counts. Missing dates do not establish inactivity.
-Regular phase6 recommendations fit within the remaining daily learning guide
-after exam assignments, without extra work on rest days or relief replans.
-Recommendations appear in the sidebar and applicable summaries, not as duplicate
-personal To-do items. Actual phase6 time is counted in the daily budget; do not
-repeat that work as a manual journal entry. Exam/topic association requires an
-explicit administrator selection. Vocabulary activity is not a mastery score.
-
-Four optional sensors (disabled by default) expose today's imported phase6 time,
-planned cards, previous-week phase6 completion, and confirmed weekly screen time.
-
-### Free screen time / Family Link
-
-Optional, disabled by default. In **Options → Screen time**, choose seven distinct
-minute-based writable `number.*` entities for the child's Monday–Sunday
-Family Link limits, enter the normal minutes per day, confirm the unit, and set
-minimum/maximum minutes (multiples of five). Disable any other automation
-writing the same entities first. On Monday from 05:00 local time, the rule uses
-by default, that child's complete phase6 previous Monday–Sunday result. In combined mode the same rule uses the parent-approved fulfillment percentage instead:
-
-`daily limit = clamp(round_half_up(base minutes × weekly percent / 100 to 5 minutes), minimum, maximum)`
-
-For example, 90 minutes at 65% becomes 60 minutes. Missing/incomplete results,
-unavailable targets, incompatible units/steps, or shared targets prevent new
-writes. An attempted value is stored before calling `number.set_value`; the
-same target is not blindly overwritten after an ambiguous response. Confirmation
-may be observed later. Seven distinct remote calls cannot be atomic; inspect
-the sidebar for individual confirmation status. A missed Monday does not
-cause a later surprise adjustment. No phase6 data is sent to Family Link;
-only the calculated minute value is written.
-
-The visible integration name is DODENA MATHEMARCH. Keep the existing technical
-domain `dodena_learning_manager` and repository path when updating an
-existing installation so its configured profiles, entities, services and
-local journal remain associated.
+Modular: `model.py` (Auftragsmodell), `manager.py` (Speicherung/Koordination), `optimizer.py` (reine Sammelregeln), `windows.py` (lokale Startfenster), `profiles.py` (auftragsbezogene Profile), `room_config.py` (Raumzuordnung und Segmenterkennung), `registry.py` (gezielte Registry-Bereinigung), `adapters/dreame.py` (Herstellerschnittstelle), `capabilities.py` (lesende Karte/Profil-Erkennung), `completion.py` (reine Ergebniskorrelation), `config_flow.py` (GUI), Entity-Plattformen.
 
 
-### Verified weekly fulfillment (v0.2.0)
+Dreame-Service: https://dv.tasshack.com/guide/services/vacuum-services
+Marketplace-Struktur: https://contributors.home-assistant.io/marketplace/guides/integrations/
 
-The MATHEMARCH sidebar contains an individual seven-day forecast, learning
-tasks, journal, grade reporting, weekly fulfillment and screen-time status.
-Administrators additionally manage parent checks and settings. The forecast
-is not an assignment and does not create remote tasks. Learners can complete
-their confirmed own preparation tasks, optionally with a persistent
-start/pause/resume timer. Only uniquely identified personal homework copies
-can be marked complete. School systems are read-only.
+### Zusätzliche Verlaufs- und Wasserlernquellen ab 0.1.24
 
-In **Settings → Learning budget & fulfillment**, select the combined model to
-use the weighted previous Monday–Sunday result for free screen time. Suggested
-weights: preparation 35%, homework 30%, phase6 25%, grade reporting 10%.
-Adjust to your family's needs (total 100%). Categories without obligations are
-excluded and the remaining weights are normalized. Missing coverage, ambiguous
-or disappeared open tasks, outstanding parent samples and unverified returned
-grades prevent approval rather than creating a penalty. A full seven-day
-observation period is required. No historical completion is invented.
-Approve the calculation on Monday; a different approved percentage requires a
-reason. The integration does not make a new weekly adjustment outside Monday.
-Only free screen-time number entities explicitly selected by the administrator
-are changed. Prior to activation, configure and verify the seven targets.
-The existing phase6-only model is the default.
+Explizite Segment-Abschluss- und Stationszählerfelder im korrelierten Dreame-Verlauf werden ausgewertet, falls die installierte Dreame-Version sie im Verlaufssensor bereitstellt. Eine ausgewählte Raumliste allein ist kein Abschlussnachweis. Die stabile gespeicherte Karten-ID hat Vorrang vor der temporären Karten-ID. Ein optionaler Adapter liest zusätzlich den lokal vorhandenen Dreame-Historienspeicher (Objektstruktur von v2.0.5). Es werden keine eigenen Cloud-Anfragen, Karten-Downloads oder Schreibzugriffe auf Dreame durchgeführt.
 
-The register distinguishes timely completion, late/outstanding work, unclear
-evidence and excused obligations. A parent can confirm, partially credit,
-reject, excuse or flag a claim as unclear with a reason. Random checks are
-selected from claimed completions, with configurable weekly frequency and
-bounded increased sampling after discrepancies. Understanding is recorded
-separately from task completion and only confirmed evidence can inform a
-future study session. A timed session measures elapsed time, not understanding.
-Unmeasured completions retain their estimated duration.
-
-Grade reporting is created only for an examination with recorded preparation,
-not every calendar event. A learner reports the result; a parent confirms it
-into the grade book. Before the grade is returned, the obligation does not
-count against fulfillment. Parents establish the grace period by indicating
-return. The numerical grade is never used in the screen-time calculation.
-Optional child and parent reminders, parent sample notifications and a
-Monday weekly summary use the assigned notification destinations.
-
-Automatic budget suggestions consider age band, school form, educational
-level, timetable, school model, homework and prior measured work. A bounded
-five-minute refinement may be applied after at least six measured sessions
-and three exam grades with configured targets; these are planning heuristics,
-not a validated individual learning-time prediction. Manual budget choices and
-age/day workload caps take precedence. Configure holidays, illness or other
-excused dates in the sidebar. A date range excludes the relevant obligations
-and suppresses new learning assignments on those days.
-
-The weekly fulfillment sensor is disabled by default, like other sensitive
-individual progress sensors. A non-admin sidebar user receives only their
-uniquely assigned profile through the authenticated MATHEMARCH API. This is
-not general HA-wide entity access isolation: use appropriate HA user/device
-permissions and avoid exposing other children's entities in dashboards.
-Data sources, user mappings and notification destinations remain configurable
-in the native integration options; the sidebar exposes the learning, grade,
-notification and screen-time policy settings.
+Für Frisch- und Schmutzwasser gibt es zusätzlich einen getrennt kalibrierten Flächen-/Waschzyklus-Ansatz. Er ermöglicht Schätzungen aus der bestätigten Gesamtwischfläche und der Anzahl der Moppwäschen auch bei unbekannter Verteilung unterschiedlicher Raumfeuchtigkeit. Die bisherigen feuchtigkeitsgewichteten Kalibrierungen bleiben getrennt erhalten. Beide Ansätze benötigen vollständige bestätigte Tankzyklen; die Werte sind keine direkten Durchflussmessungen.
 
 
-### Homework deadline reconciliation
+### Historische Abschlussnachweise und Kartenflächen ab 0.1.25
 
-The regular obligation refresh also reconciles inferred deadlines with uniquely
-matched open personal homework copies independently of the daily planning
-windows. This covers copies created after the day's learning plan. The
-homework effort sensor exposes deadline synchronization counts: undated source
-records, inferred and unresolved deadlines, missing or ambiguous copies,
-copies with or without a date, and successful updates. If source history or
-a matching future lesson is unavailable, no deadline is guessed.
+`adapters/dreame_history.py` liest die bereits von Dreame geladenen `CleaningHistory`-/`MapData`-Objekte aus dem zuständigen Konfigurationseintrag. Eine fehlende oder nicht unterstützte Objektstruktur lässt die Auswertung auf die bisherigen HA-Entitäten zurückfallen. Der Adapter fordert keine Karten an und speichert keine Kartenbilder, Cloud-Schlüssel oder Koordinaten.
 
-### Optional Signal notifications
+Ein vollständiger historischer Raumabschluss setzt den exakt korrelierten Raumauftrag, eine neue Historie, genau einen Zählerschritt, die gespeicherte Karte, die passenden ausgewählten und im Fortschritt durchlaufenen Räume sowie einen normalen, fehlerfreien Gesamtabschluss ohne übersprungene oder blockierte Räume voraus. Angeforderte Reinigungsmodi und explizite Durchgangszahlen dürfen nicht widersprechen. Die per Schritt standardmäßig falschen `completed`-Flags werden nicht als Abbruch interpretiert. Ein Start ohne passende Live-Beobachtung kann innerhalb eines begrenzten Zeitfensters auch nach einem Neustart durch die Historie bestätigt werden; nach sicherer Freigabe eines ungeklärten Auftrags erfolgt keine automatische rückwirkende Buchung. Zwischenladen wird als laufende Auftragsphase behandelt.
 
-In the MATHEMARCH sidebar, an administrator can open **Settings** and select
-Companion App, Signal or both for each learner and for the parent group.
-Enter the learner's own international telephone number and, if desired, one
-parent number per line (for example `+491234567890`). Numbers must be unique
-across the configured recipients. A mode using Signal requires saved valid
-numbers and an existing Home Assistant `notify.signal` service. The combined
-mode also requires the corresponding app destination(s).
+Die Planung kennzeichnet vier Flächenqualitäten: **Kartenfläche** (geometrische Bodenpixel der gespeicherten Karte), **kalibrierte Schätzung** (vergleichbare Sammelflächen oder mit der Gesamtfläche abgeglichene historische Geometrie), **gemessen** (direkte Raumbeobachtung) und **gelernt** (mehrere konsistente direkte Raumbeobachtungen). Schätzungen werden mit `≈` gekennzeichnet und ersetzen keine direkten Messungen. Historische geometrische Anteile werden nur bei bestätigten, vergleichbaren Einzeldurchgängen skaliert; mehrfach durchlaufene oder gemischte Aufgaben werden nicht willkürlich aufgeteilt. Die Fortschrittsschritte liefern den Gesamtendzeitpunkt und Reinigungsprofile, aber keine verlässliche aktive Reinigungsdauer pro Raum.
 
-The test buttons send a neutral message to the saved Signal recipients only;
-service acceptance is not a delivery confirmation. Tests are limited to one
-attempt per recipient per minute. Regular learning summaries, exam reminders,
-grade reminders and parent notifications follow the selected channels. Signal
-messages are text only; interactive learning feedback requires the Companion
-App and is paused in Signal-only mode. Signal phone numbers are only included
-in the administrator's MATHEMARCH settings payload, not the learner panel.
-Home Assistant administrators and access to its configuration storage still
-require appropriate protection.
+Explizite Moppwasch- und Staubentleerungszahlen aus demselben historischen Auftrag werden einmalig übernommen. Historisch bestätigte Reinigungsmodi, Durchgänge und Feuchtigkeit können die Ressourcenklassifizierung ergänzen. Ein unterbrochener Tank-Lernzyklus bleibt auch mit bekannten Waschzahlen ungültig. Verbrauchsmengen werden erst nach einem vollständigen bestätigten Tankzyklus geschätzt.
+
+
+### Viertelstundenplanung und Auftragsdiagnose ab 0.1.26
+
+Die regulären Prüfminuten sind 00, 15, 30 und 45. Startprognose, Raumfälligkeit und Sammelplanung verwenden denselben Takt. Nach bestätigtem Gesamterfolg erfolgt für bereits wartende Arbeit eine zusätzliche einmalige Prüfung bei sicherer Stationsbereitschaft. Sie verwendet die regulären Automatik- und Sicherheitsbedingungen. Ein Neustart holt verpasste Prüftermine nicht nach.
+
+Stillstand außerhalb der Station wird als `undocked_completion_stalled` diagnostiziert, wenn der Roboter keine aktive Reinigung und keinen Fehler meldet. Das ist ein Verdacht auf eine Stations- oder Moppwechselstörung, kein mechanischer Sensornachweis. Der Auftrag bleibt reserviert; erst die bestätigte sichere Stationsruhe erlaubt die Wiederfreigabe. Unverifizierte Räume erhalten keinen Erfolgszeitstempel.
+
+Die Diagnose zeigt `completion_progress`, `historical_cache` und `geometry` mit kompakten Verfügbarkeits- und Ablehnungsgründen. Kartenflächen können auf die dekodierte Rohkarte zurückfallen, wenn die optimierte Karte weniger nutzbare Raumsegmente enthält. Die Kartenfläche bleibt ein Schätzwert. Das Dashboard unterscheidet Sammelaufträge, aktuell gemeldete Reinigungsräume, gemeldete Raumabschlüsse und Prüfbedarf. Für den aktuellen Reinigungsraum müssen eine frische Dreame-Fortschrittsstufe, Karten-ID, Aufenthaltsraum und aktive Reinigung übereinstimmen. Fehlen diese Daten, wird nur die Sammelauftragszugehörigkeit angezeigt.
+
+
+### Wartungshinweise und Startdiagnose ab 0.1.27
+
+Der zentrale Gesundheitsklassifizierer unterscheidet normale Telemetrie, ausdrücklich geprüfte Wartungshinweise, Betriebsstörungen und unbekannte Zustände. `clean_mop_pad` (Dreame v2.0.5: 114) kann einen belegten Reinigungsabschluss, die sichere Wiederherstellung und einen ansonsten zulässigen Start nicht allein verhindern. Weitere Fehler, widersprüchliche Fehlercodes, fehlende verlässliche Fehlerdaten und aktive Stationsprobleme werden konservativ behandelt. Erkannte Versorgungssperren der Station verhindern neue Aufträge; ein bereits belegter Reinigungsabschluss wird separat bewertet. Meldungen werden nicht automatisch am Gerät quittiert.
+
+Die DODENA-Geräteentitäten **Betriebsstörung** und **Wartungshinweis** können für separate Dashboard-Anzeigen verwendet werden. Die Reinigungsplanung zeigt den nächsten regulären Prüftermin, die letzte Prüfung, die zeitlich früheste Freigabe und konkrete aktuelle Blockierungsgründe. Ein abgelehnter Startbefehl wird separat von einem fehlgeschlagenen Reinigungsauftrag angezeigt. Ungeklärte aktive Aufträge werden weiter anhand der verfügbaren Abschlussdaten geprüft. Die Diagnose enthält einen UTC-Erstellungszeitpunkt sowie kompakte Gesundheits- und Warteschlangendaten.
+
+
+### Raumbezogene Türfreigabe ab 0.2.0
+
+In der Seitenleiste **DODENA KATHARCH → Räume → Türfreigabe & NFC** beim gewünschten Raum öffnen (Administrator). Dort die binären Türkontakte zuordnen, die für seinen Zugang offen sein müssen. Es können mehrere Kontakte ausgewählt werden; derselbe Kontakt kann mehreren Räumen zugeordnet werden (z. B. eine gemeinsame Durchgangstür). Alle ausgewählten Kontakte müssen in Home Assistant den internen Zustand `on` (offen) melden. `off` (geschlossen), fehlende, nicht verfügbare, unbekannte oder nur wiederhergestellte Zustände blockieren den Start. Nur tatsächlich als Türkontakt geeignete binäre Sensoren auswählen. Eine leere Auswahl hebt die Türprüfung für diesen Raum auf.
+
+Die Türfreigabe gilt vor der Sammeloptimierung, für vorgezogene Räume, Ersatzroboter, automatische Folgeaufträge, manuelle Warteschlangen und Einzelraum-Sofortaufträge. Die Prüfung wird während der Vorbereitung und unmittelbar vor der Übergabe des Reinigungsauftrags wiederholt. Ein geschlossener Raum bleibt mit seiner ursprünglichen Fälligkeit bzw. Anfrage in der Warteschlange und verursacht keinen Reinigungsfehlversuch. Zugängliche Räume nehmen weiterhin an der Sammelplanung teil. Ein türgesperrter Sofortauftrag reserviert keinen Roboter und kann keine andere Reinigung unterbrechen. Wird die Freigabe während einer noch nicht übergebenen Vorbereitung entzogen, wird die Reservierung ohne Reinigungsstart zurückgenommen; bereits begonnene sichere Wiederherstellungsvorgänge bleiben von der Türsperre getrennt.
+
+Die automatische Planung prüft wartende Räume zur nächsten zulässigen Viertelstunde bzw. bei einer zulässigen Folgeprüfung nach bestätigtem Auftrag. Türereignisse aktualisieren die Anzeige, lösen aber selbst keinen neuen automatischen Reinigungsauftrag aus. Vorgemerkte manuelle und Sofortaufträge werden bei der regulären Laufzeitüberwachung erneut freigegeben, sobald alle Kontakte offen sind und die entsprechenden Sicherheitsbedingungen erfüllt sind. Eine bereits übergebene Reinigung wird beim Schließen einer Tür nicht automatisch abgebrochen. Die Türfreigabe berücksichtigt den in Home Assistant bekannten Sensorzustand zum Zeitpunkt der Auftragsübergabe; sie ist kein mechanischer Nachweis eines freien Fahrwegs.
+
+Die Reinigungsplanung und der Warteschlangensensor zeigen die Türfreigabe bzw. den Sperrgrund an. Die Diagnosedaten enthalten aggregierte Türfreigabestatus und den Sperrgrund eines wartenden Segments, jedoch keine Türsensor-Entitäts-IDs.
+
+### NFC/RFID pro Raum
+
+Im selben Raumeditor optional zwei unterschiedliche Home-Assistant-Tag-IDs eintragen: **Reinigung anfordern** (normale Warteliste) und **Priorisierte Reinigung** (Start erst nach Abschluss laufender Reinigung und sicherer Freigabe). Dazu muss der Leser ein Home-Assistant-Ereignis `tag_scanned` mit der entsprechenden ID auslösen. IDs erhält man aus der HA-Tag-Verwaltung. Mehrfachscans eines wartenden oder laufenden Raums erzeugen keine Doppelaufträge. Die Prioritätsmarke kann einen normalen wartenden Auftrag hochstufen. Pausierte Räume werden durch Tags nicht aktiviert. Eine ID darf nicht mehreren Raum- oder Wartungsaktionen zugeordnet sein. Die Einstellungen werden ohne Integrationsneustart gespeichert.
+
+### Karte
+
+**Karte** zeigt die in der Dreame-Integration bereitgestellte Live-Kamera und verfügbare gespeicherte Etagenkarten zugeordneter Roboter. Das Kamerabild enthält die von Dreame gelieferten Positionen und Fahrwege. KATHARCH ergänzt Raumstatusmarker nur bei eindeutiger Karten-/Segmentzuordnung und gültiger Kamerakalibrierung. Gespeicherte Karten sind keine Live-Positionsanzeige. Ohne passend verfügbare Kameradaten wird keine Karte bzw. kein Marker erfunden.
