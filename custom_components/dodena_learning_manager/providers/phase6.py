@@ -288,14 +288,29 @@ def planned_lines(profile,state,today):
 
 
 def vocabulary(profile,state,today):
-    """Assigned cards per collection and their minutes; None without a current phase6 result."""
+    """Open cards of today's goal and the part assigned to today's plan, per collection; None without phase6.
+
+    The goal respects the daily limit of the collection. Cards beyond it are not open today.
+    """
+    if not binding(profile):
+        return None
     info = current_state(profile,state,today)
     if info.get('status') != 'available':
-        return None
+        return {'vocabulary_complete':False}
     spent = state.get('spent_sessions',{}) if state.get('spent_day') == today.isoformat() else {}
-    rows = [r for r in info.get('plan',[]) if r['cards']]
-    return {'vocabulary':[{'title':r['title'],'cards':r['cards'],'minutes':ceil(r['estimated_seconds']/60)} for r in rows],
-            'vocabulary_minutes':planned_minutes(rows),
+    assigned = {r['collection']:r for r in info.get('plan',[]) if r['cards']}
+    rows, open_seconds = [], 0
+    for book in info.get('recommendations',[]):
+        if not book['remaining_cards']:
+            continue
+        seconds = book['remaining_cards']*book['seconds_per_card']
+        planned = assigned.get(book['collection'],{})
+        open_seconds += seconds
+        rows.append({'title':book['title'],'open':book['remaining_cards'],'open_minutes':ceil(seconds/60),
+                     'cards':planned.get('cards',0),'minutes':ceil(planned.get('estimated_seconds',0)/60)})
+    return {'vocabulary':rows,'vocabulary_complete':bool(info.get('recommendations_complete')),
+            'vocabulary_open_minutes':ceil(open_seconds/60),
+            'vocabulary_minutes':planned_minutes(assigned.values()),
             'vocabulary_completed_minutes':spent.get('phase6_daily',0)}
 
 

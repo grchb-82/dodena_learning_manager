@@ -1,8 +1,9 @@
 # Commit title
 
-feat: expose today's assigned phase6 cards for other integrations (v0.2.3)
+fix: expose all open cards of today's vocabulary goal (v0.2.4)
 
 # Commit message
 
-- Add today's assigned phase6 cards per collection, with title, card count and estimated minutes, to the attributes of the planned study time sensor.
-- Add the estimated remaining minutes and the minutes already practiced today.
+- Add the open cards of today's goal per collection, with estimated minutes, to the attributes of the planned study time sensor, also if none of them is assigned to today's plan.
+- Respect the daily limit of the collection and deduct cards that were already practiced today.
+- Tell other integrations whether the phase6 data are complete.
