@@ -1,10 +1,10 @@
 # Commit title
 
-fix: restore missing MATHEMARCH workflow modules and startup compatibility (v0.2.1.1)
+fix: balance daily phase6 reviews and reconcile completed cards (v0.2.2)
 
-## Commit body
+# Commit message
 
-- Restore the missing fulfillment, grade reporting, study timer and weekly preview modules for installations that skipped the v0.2.0 update.
-- Reconcile journal effort accounting, task ownership, planning, phase6 and Family Link approval interfaces.
-- Restore fulfillment sensor translations and retain existing learning records and configuration.
-- Protect completion reconciliation, recipient isolation and parent-controlled grade and screen-time decisions.
+- Reserve a short phase6 review alongside exam preparation when the daily budget and session limits permit.
+- Reconcile assigned cards against verified cumulative reviews and handle late daily recommendations without creating replacement exam tasks.
+- Keep the daily plan and weekly outlook aligned with current review counts and estimated study time.
+- Distinguish deferred work, rest days and incomplete phase6 data.

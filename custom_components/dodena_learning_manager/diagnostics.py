@@ -13,7 +13,7 @@ from .feedback.history import latest_for
 from .journal.core import snapshot, reconcile_manual_effort, records_for, managed_effort
 from .fulfillment import cover
 from .journal.planning import assess as assess_journal
-from .providers.phase6 import reconcile_effort as reconcile_phase6_effort
+from .providers.phase6 import reconcile_effort as reconcile_phase6_effort, current_state as phase6_state, binding as phase6_binding
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -222,6 +222,8 @@ async def refresh_progress(manager,profile,now,items=None):
         reconcile_manual_effort(spent, state, now.date())
         reconcile_phase6_effort(spent, state, now.date())
         counts["completed_minutes"] = sum(spent.values())
+        if phase6_binding(profile) or "phase6_plan" in result:
+            counts["phase6_plan"] = [dict(row) for row in phase6_state(profile,state,now.date()).get("plan",[])]
         spent_changed = state.get("spent_day") == today and state.get("spent_sessions",{}) != spent
         if spent_changed:
             state["spent_sessions"] = spent

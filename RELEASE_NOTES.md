@@ -1,14 +1,13 @@
-# DODENA MATHEMARCH v0.2.1.1
+# DODENA MATHEMARCH v0.2.2
 
 ## Fixes
 
-- Repair the startup import failure caused by the missing journal effort interface.
-- Restore missing workflow modules and reconcile their dependencies for installations using the v0.2.1 patch without v0.2.0.
-- Restore weekly fulfillment, parent checks, grade reporting, persistent study timers and the seven-day learning outlook.
-- Reconcile measured study effort and parent-approved combined Family Link adjustments.
-- Protect uniquely identified homework and preparation tasks, and improve confirmation of ambiguous completion attempts.
-- Restore the fulfillment sensor labels in German and English.
+- Daily phase6 reviews now receive a protected short allocation when exam preparation and review work can both fit within the existing daily study budget and session limits.
+- Completed reviews reduce the assigned card count, even when additional cards remain due. Continuing a partially completed phase6 session does not occupy another daily session slot.
+- Late daily recommendations can be incorporated during the planning window without creating new exam-preparation tasks.
+- Review counts and estimated minutes are kept consistent across the daily plan, progress display and current day of the weekly outlook.
+- The learning plan distinguishes completed daily goals, deferred reviews, rest days and incomplete recommendation data.
 
-## Installation
+## Update
 
-This cumulative repair targets the v0.2.1 installation with missing v0.2.0 modules. Copy the included integration files over the existing installation and restart Home Assistant. No intermediate release or integration removal is required. Existing storage and configured profiles are retained. The weekly combined model requires complete observed evidence and parental approval.
+Apply the changed files over an installed v0.2.1.1 integration and restart Home Assistant. Preserve the existing configuration and stored learning records.

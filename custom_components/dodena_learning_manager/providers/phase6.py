@@ -183,29 +183,40 @@ def import_snapshot(profile, state, snapshot, today):
                           and sum(r[k] for k in ('regular_cards','test_cards','new_cards')) > 0]
                 seconds = max(5,min(120,ceil(median(ratios)))) if ratios else 20
                 recommendations.append({'collection':collection_key(cid,oid),'title':name,'subject':subject,
-                                        'remaining_cards':remaining,'seconds_per_card':seconds})
+                                        'remaining_cards':remaining,'seconds_per_card':seconds,
+                                        'credited_cards':current['credited_cards']})
     except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
         return None
     journal['activities'].update(updates)
-    previous = state.get('phase6',{})
-    plan = previous.get('plan',[]) if previous.get('date') == today.isoformat() and previous.get('binding') == identity(config) else []
-    # Clamp already offered cards to the fresh remaining counts; polling does
-    # not assign more work or move unused workload to other subjects.
+    previous = current_state(profile,state,today)
+    plan = previous.get('plan',[])
+    # Only an initial positive recommendation or source recovery may trigger
+    # a phase6-only addition after the morning plan. Repeated polls must not.
+    initial_pending = (previous.get('initial_plan_pending',False) or
+                       (any(r['remaining_cards'] for r in recommendations)
+                        and not any(r['remaining_cards'] for r in previous.get('recommendations',[]))))
+    # Reconcile the offered subset against cumulative completed reviews, not
+    # just the (possibly much larger) number of cards still due in phase6.
     by_book = {r['collection']:r for r in recommendations}
     refreshed = []
     for row in plan:
         book = by_book.get(row['collection'])
         if book:
-            cards = min(row['cards'],book['remaining_cards'])
+            credit = book['credited_cards']
+            watermark = row.get('credit_watermark',credit)
+            cards = min(max(0,row['cards']-max(0,credit-watermark)),
+                        book['remaining_cards'],row['estimated_seconds']//book['seconds_per_card'])
             if cards:
-                refreshed.append({**row,'cards':cards,'estimated_seconds':cards*book['seconds_per_card']})
+                refreshed.append({**row,'cards':cards,'estimated_seconds':cards*book['seconds_per_card'],
+                                  'credit_watermark':max(credit,watermark)})
     plan = refreshed
     return {'status':'available','date':today.isoformat(),'observed_at':snapshot.get('observed_at'),
             'binding':identity(config),
             'today_coverage_complete':bool(books) and covered_today == len(books),
+            'recommendations_complete':bool(books) and len(recommendations) == len(books),
             'weekly':weekly_result(snapshot,learner,today) if books else None,
             'weekly_empty':bool(books) and verified_empty_week(snapshot,learner,today),
-            'recommendations':recommendations,'plan':plan}
+            'recommendations':recommendations,'plan':plan,'initial_plan_pending':initial_pending}
 
 
 async def refresh(manager, profile, now):
@@ -237,29 +248,35 @@ def reconcile_effort(spent_sessions, state, today):
         spent_sessions['phase6_daily'] = ceil(seconds/60)
 
 
-def plan_remaining(profile,state,today,minutes,slots,session_cap,allow_new):
-    """Offer regular phase6 work only after exam allocations, inside the guide."""
+def planned_minutes(rows):
+    """Round the aggregate estimate up once for shared daily budget accounting."""
+    return ceil(sum(r['estimated_seconds'] for r in rows)/60)
+
+
+def plan_remaining(profile,state,today,minutes,slots,session_cap,allow_new,*,commit=True):
+    """Offer bounded daily reviews; a provisional reservation never changes state."""
     info = current_state(profile,state,today)
     if info.get('status') != 'available':
         return []
-    if not allow_new:
-        # A feedback replan may reduce/clear work but never create replacement work.
-        previous = {r['collection']:r['cards'] for r in info.get('plan',[])}
-    else:
-        previous = None
+    previous = {r['collection']:r for r in info.get('plan',[])}
     budget_seconds = max(0,min(minutes,session_cap))*60 if slots else 0
     rows = []
     for row in info.get('recommendations',[]):
         count = row['remaining_cards']
-        if previous is not None:
-            count = min(count,previous.get(row['collection'],0))
+        prior = previous.get(row['collection'],{})
+        if not allow_new:
+            # Feedback may reduce work, but never create replacement work.
+            count = min(count,prior.get('cards',0))
         cards = min(count,budget_seconds//row['seconds_per_card'])
         if cards:
             estimate = cards*row['seconds_per_card']
             budget_seconds -= estimate
             rows.append({'collection':row['collection'],'title':row['title'],'subject':row['subject'],
-                         'cards':cards,'estimated_seconds':estimate})
-    info['plan'] = rows
+                         'cards':cards,'estimated_seconds':estimate,
+                         'credit_watermark':max(row.get('credited_cards',0),prior.get('credit_watermark',0))})
+    if commit:
+        info['plan'] = rows
+        info['initial_plan_pending'] = False
     return rows
 
 

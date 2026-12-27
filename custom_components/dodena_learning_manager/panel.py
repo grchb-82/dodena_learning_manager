@@ -11,7 +11,7 @@ from .const import DOMAIN, VERSION
 from .access import learner_profiles
 from .journal.actions import execute, query, SCHEMAS
 from .journal.core import totals, snapshot
-from .providers.phase6 import link_activity, binding as phase6_binding, current_state as phase6_state
+from .providers.phase6 import link_activity, binding as phase6_binding, current_state as phase6_state, planned_minutes as phase6_minutes
 from .providers.screen_time import DAYS, valid_config, adjusted
 from .fulfillment import options, weekly, source_key
 from .panel_actions import ACTIONS, LEARNER_ACTIONS, execute as workflow_action
@@ -76,6 +76,15 @@ def build_snapshot(manager,user,msg,today):
              and not r.get('completed_on') and not r.get('dismissed') and not r.get('pending_update')
              and r.get('exam_day','')>iso and r.get('due','')<=iso]
     phase6 = phase6_state(profile,state,today)
+    preview = deepcopy(state.get('preview',{})) if state.get('preview',{}).get('date')==iso else {}
+    if preview.get('days') and preview['days'][0].get('date')==iso:
+        row=preview['days'][0]
+        if phase6.get('status')=='available':
+            reviews=phase6.get('plan',[])
+            row.update(phase6_cards=sum(r['cards'] for r in reviews),phase6_minutes=phase6_minutes(reviews))
+        else:
+            row.pop('phase6_cards',None)
+            row.pop('phase6_minutes',None)
     screen = profile.get('screen_time',{})
     composite=weekly(profile,state,today)
     cfg=options(profile)
@@ -117,7 +126,7 @@ def build_snapshot(manager,user,msg,today):
             'phase6_connected':bool(phase6_binding(profile)), 'screen_time':screen_info,
             'fulfillment':{'weekly':composite,'rows':rows[:200],'grades':grades[:100],'checks':checks[:100]},
             'study_timer':{k:state['study_timer'].get(k) for k in ('record','seconds','running_since')} if state.get('study_timer') else None,
-            'preview':deepcopy(state.get('preview',{})) if state.get('preview',{}).get('date')==iso else {},
+            'preview':preview,
             'settings':deepcopy(admin_settings) if user.is_admin else {}}
 
 

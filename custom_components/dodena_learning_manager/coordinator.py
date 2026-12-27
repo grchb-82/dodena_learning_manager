@@ -10,7 +10,11 @@ from .providers.ha import HomeAssistantProvider
 from .providers.homework import HomeworkPolicy, assess_homework, accounted_effort
 from .providers.homework_due import infer_deadlines, deadline_summary
 from .providers.homework_copy import sync_copy_deadlines
-from .providers.phase6 import refresh as refresh_phase6, reconcile_effort as reconcile_phase6_effort, plan_remaining as plan_phase6, planned_lines as phase6_lines, binding as phase6_binding
+from .providers.phase6 import (
+    refresh as refresh_phase6, reconcile_effort as reconcile_phase6_effort,
+    plan_remaining as plan_phase6, planned_lines as phase6_lines, binding as phase6_binding,
+    current_state as phase6_state, planned_minutes as phase6_minutes,
+)
 from .providers.screen_time import apply_week as apply_screen_time
 from .planning.fairness import order, record_deferrals
 from .planning.budget import school_day
@@ -98,9 +102,10 @@ class LearningManager:
                     try:
                         changed = await refresh_phase6(self,profile,now)
                         state = self.store.child(profile)
-                        if (changed and state.get("morning") == now.date().isoformat()
+                        pending = phase6_state(profile,state,now.date()).get("initial_plan_pending",False)
+                        if ((changed or pending) and state.get("morning") == now.date().isoformat()
                                 and time(6,30) <= now.time() < time(18,30)):
-                            await run_plan(self,profile,now,"feedback",allow_new=False)
+                            await run_plan(self,profile,now,"feedback",allow_new=False,phase6_recovery=pending)
                     except Exception as exc:
                         phase6_read_ok=False
                         _LOGGER.warning("Optional phase6 synchronization interrupted (%s)", type(exc).__name__)
@@ -191,7 +196,8 @@ class LearningManager:
         # On config changes, replan once without resetting ownership or completion history.
         planning_profile = {k:v for k,v in profile.items() if k not in ("notify_exam_reminders","notify_after_school","notify_evening_summary","advanced","signal")}
         planning_profile["advanced"]={k:profile.get("advanced",{}).get(k) for k in ("adaptive_budget","exceptions")}
-        fingerprint = digest("pedagogy-v4", json.dumps(planning_profile,sort_keys=True))
+        fingerprint = digest("pedagogy-v5-phase6" if phase6_binding(profile) else "pedagogy-v4",
+                             json.dumps(planning_profile,sort_keys=True))
         if state.get("config") != fingerprint:
             state.pop("morning",None)
             state.pop("afternoon",None)
@@ -233,7 +239,7 @@ class LearningManager:
             state["diagnostics"]["last_status"]["afternoon"] = "ok"
         await self.store.save()
 
-    async def plan(self,profile,now,lessons,long,reset_homework=False,allow_new=True):
+    async def plan(self,profile,now,lessons,long,reset_homework=False,allow_new=True,phase6_recovery=False):
         today,tz = now.date(),now.tzinfo
         iso = today.isoformat()
         # All sources must be valid before any To-do or ledger mutation.
@@ -326,6 +332,7 @@ class LearningManager:
         relief = sync.state.get("relief_day") == iso
         if any(r.get("pending_update") for r in records.values() if not r.get("completed_on") and not r.get("dismissed")):
             allow_new = False
+            phase6_recovery = False
         for exam,p in active:
             context = context_for(exam, level_for(profile, exam))
             # Completed evidence belongs to the child/exam, not the current
@@ -371,7 +378,25 @@ class LearningManager:
             candidates = prioritize(candidates,sync.state.get("grade_book",new_book()),today)
         if allow_new and not relief:
             candidates = order(candidates, assessments, sync.state, today, selected, profile)
-        allocations = allocate_needs(candidates,available,slots,needs,regular,today,
+        # One daily phase6 session shares the existing cap. Continuing an
+        # already counted session does not occupy a second slot.
+        phase6_spent = spent_sessions.get("phase6_daily",0)
+        phase6_continuation = int(phase6_spent > 0)
+        phase6_cap = max(0,day.session_cap-phase6_spent)
+        phase6_slots = slots+phase6_continuation
+        phase6_reserved = 0
+        if candidates and not relief and not day.rest and slots >= 2-phase6_continuation:
+            # Protect a short daily review if an exam session also fits.
+            # Only near exams can use flexible minutes above the regular guide.
+            exam_room = available if any((e.start.date()-today).days <= 7 for e,_ in candidates) else regular
+            review_room = min(5,regular,max(0,exam_room-5))
+            provisional = plan_phase6(profile,sync.state,today,review_room,
+                                      phase6_slots,phase6_cap,allow_new,commit=False)
+            phase6_reserved = phase6_minutes(provisional)
+        exam_slots = slots-int(bool(phase6_reserved) and not phase6_continuation)
+        exam_available = max(0,available-phase6_reserved)
+        exam_regular = max(0,regular-phase6_reserved)
+        allocations = allocate_needs(candidates,exam_available,exam_slots,needs,exam_regular,today,
                                      parallel=allow_new and not relief)
         chosen = {selected[e][0] for e in allocations if e in selected}
         # Remove no-longer-needed owned open work instead of hiding a backlog
@@ -446,9 +471,13 @@ class LearningManager:
             fields["level"] = level
             fields["scope"] = digest(exam.study_subject,exam.details)
             await sync.upsert(key,fields,today)
+        exam_minutes = sum(allocations.values())
+        review_room = min(regular,max(0,available-exam_minutes),
+                          max(phase6_reserved,regular-exam_minutes))
         phase6_plan = plan_phase6(profile,sync.state,today,
-                                 0 if day.rest or uncertain else max(0,regular-sum(allocations.values())),
-                                 max(0,slots-len(allocations)),day.session_cap,allow_new and not relief)
+                                 0 if day.rest or uncertain else review_room,
+                                 max(0,phase6_slots-len(allocations)),phase6_cap,
+                                 (allow_new or phase6_recovery) and not relief)
         live_exam_ids = {r["exam"] for r in sync.records.values() if not r.get("completed_on")}
         sync.state["missing"] = {k:v for k,v in missing.items() if k in live_exam_ids}
         history = sync.state.setdefault("learning_days",{})
@@ -473,13 +502,13 @@ class LearningManager:
             assigned = allocations.get(exam.key, 0)
             reason = reasons[exam.key]
             if exam.key in needs and not assigned:
-                remaining = available - sum(allocations.values())
+                remaining = exam_available - sum(allocations.values())
                 reason = ("task_cleanup_unconfirmed" if uncertain else
                           "homework_budget_exhausted" if ceiling-effort < 5 and effort else
-                          "other_exam_priority" if allocations and slots > 0 and available >= 5
-                          and ((exam.start.date()-today).days <= 7 or regular >= 5) else
+                          "other_exam_priority" if allocations and exam_slots > 0 and exam_available >= 5
+                          and ((exam.start.date()-today).days <= 7 or exam_regular >= 5) else
                           "insufficient_budget" if remaining < 5 else
-                          "daily_task_limit" if len(allocations) >= slots else
+                          "daily_task_limit" if len(allocations) >= exam_slots else
                           "insufficient_budget")
             reasons[exam.key] = reason
             related = records_for(sync.state,context)
@@ -503,6 +532,13 @@ class LearningManager:
                 sync.state['preview']=build_preview(profile,sync.state,today,tz,future_lessons,exams)
             except Exception:
                 sync.state['preview']={'date':iso,'status':'unavailable','days':[]}
+        elif phase6_binding(profile) and sync.state['preview'].get('days'):
+            try:
+                sync.state['preview']['days'][0] = build_preview(
+                    profile,sync.state,today,tz,lessons,exams,days=1)['days'][0]
+            except Exception:
+                # The optional outlook must not invalidate an actual plan.
+                pass
         await self.store.save()
         return {"exam_preparation": preparations, "budget_minutes": budget, "planning_ceiling_minutes": ceiling,
                 "homework_minutes": effort, "school_minutes": day.school_minutes,
@@ -521,7 +557,7 @@ class LearningManager:
                 "homework_deducted": policy.deduct and needs_homework_source(profile),
                 "homework_max_age": policy.max_age,
                 "homework_include_undated": policy.include_undated,
-                "planning_reason": ("task_cleanup_unconfirmed" if uncertain else "allocated" if allocations else
+                "planning_reason": ("task_cleanup_unconfirmed" if uncertain else "allocated" if allocations or phase6_plan else
                     "no_upcoming_exams" if not active else "rest_day" if day.rest else
                     "homework_budget_exhausted" if available < 5 and effort > 0 and ceiling-effort < 5 else
                     "insufficient_budget" if available < 5 else

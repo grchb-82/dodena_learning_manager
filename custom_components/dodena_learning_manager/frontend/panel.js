@@ -387,11 +387,18 @@ class MathemarchPanel extends HTMLElement {
     if(!d.phase6_connected)p6.append(empty('Nicht verbunden.'));
     else if(d.phase6.status!=='available')p6.append(empty('Aktuelle Daten nicht verfügbar.'));
     else{
-      for(const r of d.phase6.recommendations||[]){
-        const assigned=(d.phase6.plan||[]).find(p=>p.collection===r.collection);
-        p6.append(line(r.title,`${r.remaining_cards} fällig · ${assigned?.cards||0} im Lernplan`));
+      const recommendations=d.phase6.recommendations||[];
+      const reviews=d.phase6.plan||[];
+      for(const r of recommendations){
+        const assigned=reviews.find(p=>p.collection===r.collection);
+        p6.append(line(r.title,`${r.remaining_cards} Tagesziel offen · ${assigned?.cards||0} im Lernplan`));
       }
-      if(!d.phase6.recommendations?.length)p6.append(empty('Keine bestätigten Tagesempfehlungen.'));
+      if(reviews.length)p6.append(line('Geplante Wiederholungszeit',minute(Math.ceil(reviews.reduce((n,r)=>n+r.estimated_seconds,0)/60))));
+      if(!d.phase6.recommendations_complete)p6.append(empty('Tagesempfehlungen nicht vollständig verfügbar.'));
+      else if(!recommendations.some(r=>r.remaining_cards>0))p6.append(empty('Tagesziel erfüllt oder keine Wiederholungen fällig.'));
+      if(recommendations.some(r=>r.remaining_cards>(reviews.find(p=>p.collection===r.collection)?.cards||0))){
+        p6.append(empty(d.plan?.rest_day?'Ruhetag – keine zusätzliche Lernaufgabe.':'Offene Wiederholungen außerhalb der heutigen Zuteilung.'));
+      }
     }
     add(grid,school,tasks,p6);
   }
@@ -549,7 +556,7 @@ class MathemarchPanel extends HTMLElement {
       add(day,line(r.rest?'Ruhetag / Freistellung':'Lernbudget',minute(r.budget)),line('Schulzeit',minute(r.school_minutes)));
       for(const h of r.homework||[])day.append(line(h.title,minute(h.minutes)));
       for(const a of r.preparation||[])day.append(line(a.subject+' · Vorbereitung',minute(a.minutes)));
-      if(r.phase6_cards!=null)day.append(line('phase6',r.phase6_cards+' Karten'));
+      if(r.phase6_cards!=null)day.append(line('phase6',r.phase6_cards+' Karten'+(r.phase6_minutes!=null?' · '+minute(r.phase6_minutes):'')));
       c.append(day);
     }
     if(!days.length)c.append(empty('Noch keine Vorschau verfügbar.'));
