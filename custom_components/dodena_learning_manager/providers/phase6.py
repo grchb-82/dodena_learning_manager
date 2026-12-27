@@ -287,6 +287,18 @@ def planned_lines(profile,state,today):
     return [f"phase6: {r['title']} – {r['cards']} Vokabeln wiederholen" for r in info.get('plan',[]) if r['cards']]
 
 
+def vocabulary(profile,state,today):
+    """Assigned cards per collection and their minutes; None without a current phase6 result."""
+    info = current_state(profile,state,today)
+    if info.get('status') != 'available':
+        return None
+    spent = state.get('spent_sessions',{}) if state.get('spent_day') == today.isoformat() else {}
+    rows = [r for r in info.get('plan',[]) if r['cards']]
+    return {'vocabulary':[{'title':r['title'],'cards':r['cards'],'minutes':ceil(r['estimated_seconds']/60)} for r in rows],
+            'vocabulary_minutes':planned_minutes(rows),
+            'vocabulary_completed_minutes':spent.get('phase6_daily',0)}
+
+
 def link_activity(journal,activity_id,exam_id,topic):
     """Require explicit subject-compatible exam and topic confirmation by a parent."""
     row = journal['activities'][activity_id]

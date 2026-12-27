@@ -374,6 +374,10 @@ explicit administrator selection. Vocabulary activity is not a mastery score.
 
 Four optional sensors (disabled by default) expose today's imported phase6 time,
 planned cards, previous-week phase6 completion, and confirmed weekly screen time.
+The sensor **Planned study time** carries today's assigned cards as attributes for other
+integrations such as DODENA AKUDIKO: `vocabulary` (title, cards and estimated minutes of
+each collection), `vocabulary_minutes` and `vocabulary_completed_minutes`. Its state covers
+exam preparation only. The attributes are missing while no current phase6 data exist.
 
 ### Free screen time / Family Link
 

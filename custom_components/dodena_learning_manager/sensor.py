@@ -12,7 +12,7 @@ import json
 from .grades.book import new_book, summary
 from .journal.core import totals
 from .fulfillment import weekly as fulfillment_week, options
-from .providers.phase6 import binding as phase6_binding, current_state as phase6_state
+from .providers.phase6 import binding as phase6_binding, current_state as phase6_state, vocabulary as phase6_vocabulary
 
 SCAN_INTERVAL = timedelta(minutes=1)
 
@@ -167,6 +167,9 @@ class PlanningSensor(ChildSensor):
             self._attr_extra_state_attributes = {"as_of":diag.get("progress_at" if progress_key else "started"),
                                                 "stale":bool(diag.get("progress_stale")) if progress_key else False,
                                                 "snapshot":True}
+            if key == "planned_study":
+                # phase6 cards belong to today's work, but are not part of the confirmed preparation minutes.
+                self._attr_extra_state_attributes.update(phase6_vocabulary(self.profile,state,now.date()) or {})
             if key == "homework_effort":
                 self._attr_extra_state_attributes.update(inferred_due_count=result.get("homework_inferred_due_count"),
                                                         inferred_due_dates=result.get("homework_inferred_due_dates", []),

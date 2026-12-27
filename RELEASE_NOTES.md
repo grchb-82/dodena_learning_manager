@@ -1,13 +1,10 @@
-# DODENA MATHEMARCH v0.2.2
+# DODENA MATHEMARCH v0.2.3
 
-## Fixes
+## New
 
-- Daily phase6 reviews now receive a protected short allocation when exam preparation and review work can both fit within the existing daily study budget and session limits.
-- Completed reviews reduce the assigned card count, even when additional cards remain due. Continuing a partially completed phase6 session does not occupy another daily session slot.
-- Late daily recommendations can be incorporated during the planning window without creating new exam-preparation tasks.
-- Review counts and estimated minutes are kept consistent across the daily plan, progress display and current day of the weekly outlook.
-- The learning plan distinguishes completed daily goals, deferred reviews, rest days and incomplete recommendation data.
+- The sensor **Planned study time** now carries today's assigned phase6 cards as attributes: title, card count and estimated minutes of each collection, the total of the remaining minutes and the minutes already practiced today.
+- DODENA AKUDIKO 0.3.6 uses these values to name vocabulary together with the other study tasks, spoken and on the display.
 
 ## Update
 
-Apply the changed files over an installed v0.2.1.1 integration and restart Home Assistant. Preserve the existing configuration and stored learning records.
+Apply the changed files over an installed v0.2.2 integration and restart Home Assistant. Preserve the existing configuration and stored learning records.
