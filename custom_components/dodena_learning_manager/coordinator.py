@@ -32,7 +32,7 @@ from .providers.signal import notify as deliver_notification
 from .journal.core import managed_effort, sync_records, reconcile_manual_effort, records_for, snapshot, METHODS
 from .journal.planning import assess as assess_journal
 from .journal.statistics import preferred_method
-from .fulfillment import homework_observation, select_sample, prune, data_for as fulfillment_data
+from .fulfillment import homework_observation, select_sample, prune, data_for as fulfillment_data, options as fulfillment_options
 from .grade_reporting import synchronize as synchronize_grades
 from .weekly_preview import build_preview
 from .obligation_notifications import notify_obligations
@@ -114,13 +114,17 @@ class LearningManager:
                     await refresh_progress(self,profile,now,items)
                 except Exception as exc:
                     _LOGGER.warning("Feedback polling interrupted (%s)", type(exc).__name__)
+                obligations_read_ok=True
                 try:
                     await self.refresh_obligations(profile,now)
                 except Exception as exc:
+                    obligations_read_ok=False
                     _LOGGER.warning("Fulfillment source unavailable (%s)",type(exc).__name__)
                 try:
-                    if phase6_read_ok:
-                        await apply_screen_time(self,profile,now)
+                    combined=fulfillment_options(profile)["mode"]=="combined"
+                    # Source failures prevent new writes, not readback of earlier attempts.
+                    await apply_screen_time(self,profile,now,
+                                            allow_write=phase6_read_ok and (obligations_read_ok or not combined))
                 except Exception as exc:
                     _LOGGER.warning("Screen time synchronization interrupted (%s)",type(exc).__name__)
             if time(6,30) <= now.time() < time(18,30):

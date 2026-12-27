@@ -322,7 +322,7 @@ def row_component(rows,weight):
 
 
 def weekly(profile,state,today):
-    """Incomplete data never yields an approvable score; bind approval to evidence."""
+    """Calculate the previous week only from sufficiently complete evidence."""
     start=today-timedelta(days=today.weekday()+7)
     end=start+timedelta(days=6)
     days=[(start+timedelta(days=i)).isoformat() for i in range(7)]
@@ -361,14 +361,15 @@ def weekly(profile,state,today):
         components['grades']=component('known',round(100*sum(scores)/len(scores),1),weights['grades'])
     else:
         components['grades']=component('excluded',None,weights['grades'])
-    pending=any(c['status']=='pending' and k in rows for k,c in data.get('checks',{}).items())
+    # A pending optional sample is not a missing source observation. Explicit
+    # parent reviews still affect row_component, including unclear evidence.
     complete=(bool(data.get('poll_ok')) and data.get('poll_day')==today.isoformat()
-              and bool(data.get('started')) and data['started']<=days[0] and not pending
+              and bool(data.get('started')) and data['started']<=days[0]
               and all(c['status']!='unknown' for c in components.values() if c['weight']))
     known=[c for c in components.values() if c['status']=='known' and c['weight']]
     total=sum(c['weight'] for c in known)
     percent=(round(sum(c['percent']*c['weight'] for c in known)/total,1) if total else 100.0) if complete else None
-    # Bind approval to individual evidence and configuration, not just its score.
+    # Fingerprint individual evidence and configuration, not just the score.
     evidence={'source':scope,'week':days[0],'options':cfg,'screen':profile.get('screen_time',{}),
               'rows':rows,'coverage':{d:coverage.get(d,{}) for d in required},
               'grades':{k:{f:v for f,v in r.items() if not f.startswith('last_')} for k,r in grades.items()},

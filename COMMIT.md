@@ -1,10 +1,10 @@
 # Commit title
 
-fix: preserve saved settings and distinguish school-free days (v0.2.5)
+fix: automate combined weekly screen-time transfer (v0.2.6)
 
 # Commit message
 
-- Treat confirmed timetable days without lessons as school-free and mark unavailable timetable estimates explicitly.
-- Preserve Family Link settings and confirmation even when automatic transfer is disabled.
-- Retain settings drafts on failed saves and display the confirmed server values after saving.
-- Keep the sidebar available during configuration reloads and isolate settings between learning profiles.
+- Automatically apply the verified combined previous-week result to Family Link on Mondays from 05:00, without a separate parental approval.
+- Keep optional parent samples independent of transfer eligibility while honoring explicit reviews and incomplete-data safeguards.
+- Display calculated limits and confirmed transfer results in the sidebar and include transfer status in the parental weekly summary.
+- Remove the obsolete weekly approval action and percentage override.

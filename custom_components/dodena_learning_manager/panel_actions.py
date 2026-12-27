@@ -1,13 +1,12 @@
 """Role-checked sidebar operations for the v0.2 workflow."""
 from copy import deepcopy
-from math import isfinite
 
-from .fulfillment import (options, validated_options, data_for, parent_review, check_result, weekly,
+from .fulfillment import (validated_options, data_for, parent_review, check_result,
                           source_key)
 from .grade_reporting import act as grade_action, synchronize
 from .study_timer import act as timer_action
 from .providers.homework_copy import marker_lines
-from .providers.screen_time import valid_config, configured_screen
+from .providers.screen_time import configured_screen
 from .planning.pedagogy import SCHOOL_TYPES, LEVELS, REST_DAYS, STRATEGIES, parse_levels
 from .notifications import validated as validated_notifications
 from .providers.signal import (validated_child, validated_parents, validate_unique,
@@ -16,7 +15,7 @@ from .providers.signal import (validated_child, validated_parents, validate_uniq
 LEARNER_ACTIONS=('complete_task','timer_start','timer_pause','timer_resume','timer_finish','timer_discard',
                  'complete_homework','report_grade')
 PARENT_ACTIONS=('grade_waiting','grade_returned','grade_excluded','confirm_grade','parent_review','check_result',
-                'approve_week','save_settings','save_screen','save_notifications',
+                'save_settings','save_screen','save_notifications',
                 'save_signal','save_signal_parents','test_signal')
 ACTIONS=LEARNER_ACTIONS+PARENT_ACTIONS
 
@@ -188,23 +187,6 @@ async def execute(manager,profile,user,action,data,now):
         elif action=='check_result':
             require_fields(data,('id','result','mastery','reason'),('id','result','mastery','reason'))
             check_result(state,identifier(data['id']),data['result'],data['mastery'],data['reason'],now.date())
-        elif action=='approve_week':
-            require_fields(data,('token','percent','reason'),('token',))
-            result=weekly(profile,state,now.date())
-            if (options(profile)['mode']!='combined' or not valid_config(profile.get('screen_time',{}))
-                    or not result['complete'] or result['token']!=data['token'] or now.weekday()!=0):
-                raise ValueError('Weekly report is not ready or changed')
-            receipt=state.get('screen_time',{})
-            if receipt.get('week_start')==result['week_start'] and receipt.get('days'):
-                raise ValueError('Week already applied')
-            percent=data.get('percent',result['percent'])
-            if type(percent) not in (int,float) or not isfinite(percent) or not 0<=percent<=100:
-                raise ValueError('Invalid percent')
-            reason=data.get('reason','')
-            if not isinstance(reason,str) or len(reason)>240 or (percent!=result['percent'] and not reason.strip()):
-                raise ValueError('Override requires reason')
-            data_for(state,now.date())['approval']={'token':result['token'],'percent':percent,
-                                                    'reason':reason.strip(),'date':now.date().isoformat()}
         else:
             raise ValueError('Invalid action')
         await manager.store.save()

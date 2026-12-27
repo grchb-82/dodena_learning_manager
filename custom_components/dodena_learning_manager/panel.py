@@ -12,7 +12,7 @@ from .access import learner_profiles
 from .journal.actions import execute, query, SCHEMAS
 from .journal.core import totals, snapshot
 from .providers.phase6 import link_activity, binding as phase6_binding, current_state as phase6_state, planned_minutes as phase6_minutes
-from .providers.screen_time import DAYS, valid_config, adjusted, confirmed_minutes
+from .providers.screen_time import DAYS, valid_config, adjusted, confirmed_minutes, weekly_receipt
 from .fulfillment import options, weekly, source_key
 from .planning.pedagogy import SCHOOL_TIME_POLICY
 from .panel_actions import ACTIONS, LEARNER_ACTIONS, execute as workflow_action
@@ -93,16 +93,12 @@ def build_snapshot(manager,user,msg,today):
     cfg=options(profile)
     combined=cfg['mode']=='combined'
     weekly_data=composite if combined else phase6.get('weekly')
-    approval=state.get('fulfillment',{}).get('approval',{})
-    approved=combined and approval.get('token')==composite['token']
-    if approved:
-        weekly_data={**composite,'percent':approval['percent']}
-    receipt = state.get('screen_time',{})
+    receipt = weekly_receipt(state,today)
     safe_receipt = {}
-    if weekly_data and receipt.get('week_start') == weekly_data['week_start']:
+    if receipt:
         safe_receipt = {'week_start':receipt['week_start'],'percent':receipt.get('percent'),
                         'days':{d:{'minutes':r['minutes'],'status':r['status']} for d,r in receipt.get('days',{}).items()}}
-    screen_info = {'enabled':valid_config(screen),'weekly':weekly_data,'receipt':safe_receipt,'mode':cfg['mode'],'approved':bool(approved),'can_approve':bool(user.is_admin and today.weekday()==0 and combined and composite['complete'] and valid_config(screen) and not safe_receipt.get('days'))}
+    screen_info = {'enabled':valid_config(screen),'weekly':weekly_data,'receipt':safe_receipt,'mode':cfg['mode']}
     if valid_config(screen) and weekly_data and weekly_data.get('percent') is not None:
         screen_info['days'] = [{'day':d,'base':screen['bases'][d],
                                 'minutes':adjusted(screen['bases'][d],weekly_data['percent'],screen.get('minimum',0),screen.get('maximum',1440))} for d in DAYS]

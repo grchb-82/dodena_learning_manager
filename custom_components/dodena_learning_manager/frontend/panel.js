@@ -738,31 +738,31 @@ class MathemarchPanel extends HTMLElement {
     const s=d.screen_time;
     const c=card('Freie Bildschirmzeit · Vorwoche');
     add(c,el('div','metric',percent(s.weekly?.percent)),empty(s.enabled?'Übertragung an Family Link aktiv.':'Übertragung deaktiviert.'),
-      empty(s.mode==='combined'?'Gesamterfüllung – Freigabe durch Eltern erforderlich.':'Berechnung aus phase6.'));
+      empty(s.mode==='combined'?'Gesamterfüllung – automatische Berechnung und Übertragung.':'Berechnung aus phase6.'));
     if(s.weekly)add(c,el('div','muted',`${s.weekly.week_start} – ${s.weekly.week_end}`),bar(s.weekly.percent));
-    if(s.weekly?.pending_checks)c.append(empty('Offene Elternstichproben: '+s.weekly.pending_checks));
-    if(s.weekly?.percent==null)c.append(empty('Kein vollständiger Wochenfortschritt verfügbar. Limits werden nicht verändert.'));
+    if(s.weekly?.percent==null)c.append(empty('Kein vollständiger Wochenfortschritt verfügbar. Ohne vollständige Daten werden keine neuen Limits übertragen.'));
+    const receipts=s.receipt?.days||{};
+    const confirmed=Object.values(receipts).filter(r=>r.status==='confirmed').length;
+    if(Object.keys(receipts).length){
+      c.append(empty(`Übertragung für diese Vorwoche: ${confirmed} von 7 Tagen bestätigt (${percent(s.receipt.percent)} als Berechnungsgrundlage).`));
+    }else if(s.enabled){
+      c.append(empty('Automatische Übertragung montags ab 05:00 Uhr bei vollständigen Daten und gültigen Zielen.'));
+    }
     const overview=card('Aufgabenerfüllung · Vorwoche');
     for(const [key,r] of Object.entries(d.fulfillment?.weekly?.components||{})){
       overview.append(line(PARTS[key],r.status==='unknown'?'Daten fehlen':r.status==='excluded'?'Nicht relevant':percent(r.percent)+' · Gewicht '+r.weight+' %'));
     }
-    if(s.can_approve&&d.admin){
-      const value=numericInput(s.weekly.percent,0,100,.1);
-      const reason=input('text','','Pflicht bei Abweichung');
-      reason.maxLength=240;
-      add(c,empty(s.approved?'Freigegeben – Übertragung am Montag ab 05:00 Uhr.':'Bitte Nachweise und Zeitvorschau prüfen.'),
-        add(el('div','controls'),label('Freigabe in %',value),label('Begründung',reason),
-          button('Vorwoche freigeben',()=>this.action('approve_week',{token:s.weekly.token,percent:Number(value.value),reason:reason.value}),'primary')));
-    }
-    if(s.days){
+    if(s.days||Object.keys(receipts).length){
       const table=el('table');
       const h=el('tr');
-      for(const a of ['Tag','Grundzeit','Neue Zeit','Übertragen'])h.append(el('th','',a));
+      for(const a of ['Tag','Grundzeit','Berechnet','Übertragung bestätigt'])h.append(el('th','',a));
       table.append(h);
-      for(const r of s.days){
+      const rows=s.days||Object.keys(WEEKDAYS).map(day=>({day}));
+      for(const r of rows){
         const tr=el('tr');
-        const receipt=s.receipt?.days?.[r.day];
-        for(const v of [WEEKDAYS[r.day],minute(r.base),minute(r.minutes),receipt?.status==='confirmed'?minute(receipt.minutes):receipt?.status||'—'])tr.append(el('td','',v));
+        const receipt=receipts[r.day];
+        const status=receipt?.status==='confirmed'?minute(receipt.minutes):receipt?'Nicht bestätigt':'—';
+        for(const v of [WEEKDAYS[r.day],r.base==null?'—':minute(r.base),r.minutes==null?'—':minute(r.minutes),status])tr.append(el('td','',v));
         table.append(tr);
       }
       c.append(add(el('div','tablewrap'),table));
@@ -790,7 +790,7 @@ class MathemarchPanel extends HTMLElement {
     const strategy=select([['flexible','Flexibel'],['strict','Strikt']],p.budget_strategy??'flexible');
     const rest=select([['auto','Automatisch'],['saturday','Samstag'],['sunday','Sonntag'],['none','Kein fester Ruhetag']],p.rest_day??'auto');
     const subjects=el('textarea');subjects.value=p.subject_levels_text||'';subjects.rows=3;
-    const adaptive=toggle(cfg.adaptive_budget),mode=select([['phase6','Nur phase6'],['combined','Gesamterfüllung mit Elternfreigabe']],cfg.mode);
+    const adaptive=toggle(cfg.adaptive_budget),mode=select([['phase6','Nur phase6'],['combined','Gesamterfüllung (automatisch)']],cfg.mode);
     const weights={};
     const weightForm=el('div','controls');
     for(const [k,v] of Object.entries(cfg.weights)){weights[k]=numericInput(v,0,100);weightForm.append(label(PARTS[k]+' %',weights[k]));}
@@ -799,7 +799,7 @@ class MathemarchPanel extends HTMLElement {
     this.trackSettings('save_settings',{school,level,year,override,strategy,rest,subjects,adaptive,mode,...weights,
       samples,remind,child,parent,grace,report,exceptions});
     add(c,add(el('div','controls'),label('Schulform',school),label('Niveau',level),label('Klasse (0 = automatisch)',year),label('Minuten-Vorgabe (0 = automatisch)',override),label('Budgetstrategie',strategy),label('Ruhetag',rest),label('Fachniveau (z. B. Mathe=E)',subjects),label('Automatisches Budget',adaptive),label('Bildschirmzeit-Modell',mode)),
-      empty('Gewichte zusammen 100 %. Nicht relevante Kategorien werden herausgerechnet; unklare Daten blockieren die Freigabe.'),
+      empty('Gewichte zusammen 100 %. Nicht relevante Kategorien werden herausgerechnet; unklare Daten verhindern die automatische Übertragung.'),
       weightForm,add(el('div','controls'),label('Stichproben pro Woche',samples),label('Notenerinnerungen',remind),label('Kind nach Tagen',child),label('Eltern nach Tagen',parent),label('Frist nach Rückgabe (Tage)',grace),label('Wochenbericht an Eltern',report),label('Ausnahmen: Start;Ende;holiday/illness/excused',exceptions)),
       this.settingsButton('Lerneinstellungen speichern','save_settings',()=>({
         school_type:school.value,education_level:level.value,grade_year:settingNumber(year),budget_override:settingNumber(override),budget_strategy:strategy.value,rest_day:rest.value,subject_levels_text:subjects.value,

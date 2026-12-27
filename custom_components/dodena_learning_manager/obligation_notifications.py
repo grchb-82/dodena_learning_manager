@@ -1,6 +1,7 @@
 """Bounded reminders for grade obligations, parent samples and weekly summaries."""
 from datetime import date, timedelta
 from .fulfillment import options, weekly
+from .providers.screen_time import DAYS, valid_config, weekly_receipt
 from .notifications import child_targets, parent_targets, due, settings, format_lines
 
 
@@ -45,12 +46,41 @@ async def notify_obligations(manager,now):
             for _,c in checks:c['notified']=iso
             await manager.store.save()
         if cfg['weekly_report'] and today.weekday()==0 and parents:
-            result=weekly(profile,state,today)
-            lines=[profile['name']+' · '+result['week_start']+' bis '+result['week_end'],
-                   'Erfüllungsgrad: '+(str(result['percent'])+' %' if result['complete'] else 'Nicht vollständig feststellbar')]
-            labels={'learning':'Lernaufgaben','homework':'Hausaufgaben','phase6':'phase6','grades':'Notenrückmeldung'}
-            lines.extend(labels[k]+': '+(str(v['percent'])+' %' if v['percent'] is not None else 'Keine Verpflichtung' if v['status']=='excluded' else 'Daten fehlen')
-                         for k,v in result['components'].items())
-            lines.append('Lernjournal und ggf. Bildschirmzeitfreigabe in MATHEMARCH prüfen.')
-            for t in parents:
-                await manager.send_once(iso,'weekly_report:'+profile['id'],t,'MATHEMARCH – Wochenbericht',format_lines(lines,2800,bullet=False),now=now)
+            await notify_weekly_report(manager,profile,state,parents,now)
+
+
+async def notify_weekly_report(manager,profile,state,parents,now):
+    """Report the actual transfer separately from the calculated fulfillment."""
+    today=now.date()
+    iso=today.isoformat()
+    result=weekly(profile,state,today)
+    lines=[profile['name']+' · '+result['week_start']+' bis '+result['week_end'],
+           'Erfüllungsgrad: '+(str(result['percent'])+' %' if result['complete'] else 'Nicht vollständig feststellbar')]
+    labels={'learning':'Lernaufgaben','homework':'Hausaufgaben','phase6':'phase6','grades':'Notenrückmeldung'}
+    lines.extend(labels[k]+': '+(str(v['percent'])+' %' if v['percent'] is not None else 'Keine Verpflichtung' if v['status']=='excluded' else 'Daten fehlen')
+                 for k,v in result['components'].items())
+
+    receipt=weekly_receipt(state,today)
+    days=receipt.get('days',{})
+    confirmed=sum(days.get(d,{}).get('status')=='confirmed' for d in DAYS)
+    if days:
+        lines.append('Bildschirmzeit: '+str(confirmed)+' von 7 Tagen bestätigt.')
+        lines.append('Berechnungsgrundlage der Übertragung: '+str(receipt['percent'])+' %.')
+        if confirmed==len(DAYS):
+            lines.append('Die Wochenlimits wurden bestätigt: '+str(sum(days[d]['minutes'] for d in DAYS))+' Minuten insgesamt.')
+        else:
+            lines.append('Nicht alle Wochenlimits sind bestätigt. Details in MATHEMARCH prüfen.')
+    elif not valid_config(profile.get('screen_time',{})):
+        lines.append('Bildschirmzeit: automatische Übertragung nicht aktiv oder nicht vollständig eingerichtet.')
+    else:
+        lines.append('Bildschirmzeit: keine neue Wochenübertragung bestätigt. Bestehende Limits werden bei fehlenden Daten oder ungültigen Zielen nicht verändert.')
+
+    # At most one initial report and one later confirmation per recipient.
+    # A confirmed report never needs another Monday status notification.
+    initial_scope='weekly_report:'+profile['id']
+    confirmed_scope='weekly_report_confirmed:'+profile['id']
+    scope=confirmed_scope if confirmed==len(DAYS) else initial_scope
+    for target in parents:
+        if not manager.has_receipt(iso,confirmed_scope,target):
+            await manager.send_once(iso,scope,target,'MATHEMARCH – Wochenbericht',
+                                    format_lines(lines,2800,bullet=False),now=now)

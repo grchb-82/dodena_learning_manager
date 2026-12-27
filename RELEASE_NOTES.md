@@ -1,13 +1,13 @@
-# DODENA MATHEMARCH v0.2.5
+# DODENA MATHEMARCH v0.2.6
 
 ## Fixes
 
-- Successfully retrieved timetables without lessons, including cancelled lessons and school-free weekdays, now produce zero school minutes. School-free days are not automatically treated as learning rest days.
-- Unavailable timetable data use clearly marked estimates in the budget and weekly outlook. Unverified estimates do not authorize actual task allocation. Explicitly configured learning exemptions remain respected.
-- Family Link mappings, daily base times, limits and minute confirmation are saved even when automatic transfer is disabled.
-- Settings drafts survive failed saves. Saved values are reloaded from Home Assistant, with a clear confirmation or error message.
-- Configuration reloads keep the sidebar available without repeating settings writes. Switching learning profiles displays their own saved settings.
+- The combined fulfillment model now automatically calculates and transfers the previous week's free screen-time limits to Family Link on Mondays from 05:00 local time. No separate weekly parental approval is required.
+- The calculation uses the configured weights for preparation, homework, phase6 and grade reporting. Missing required evidence, failed source reads and invalid target configurations prevent new writes. Previously attempted transfers are not repeated automatically.
+- Pending optional parent samples no longer block a complete weekly calculation. Explicit task reviews and the verification of returned grades still affect the underlying evidence.
+- The sidebar shows the calculated limits and actual transfer confirmation status without approval or manual percentage override controls.
+- The Monday parent summary includes transfer confirmation status and the applied percentage when available.
 
 ## Update
 
-Apply the changed files over an installed v0.2.4 integration and restart Home Assistant. Preserve the existing configuration and stored learning records. The next planning run refreshes the school-time budget and weekly outlook.
+Apply the changed files over v0.2.5 and restart Home Assistant. For each learner, select the combined fulfillment model and activate automatic transfer only after configuring the seven correct Family Link minute entities and daily base times. Disable any other automation that writes the same limits before activation. A complete previous-week observation period is required.

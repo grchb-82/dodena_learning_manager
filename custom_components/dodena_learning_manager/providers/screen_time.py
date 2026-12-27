@@ -1,4 +1,4 @@
-"""Opt-in weekly application of individual phase6 completion to Family Link."""
+"""Opt-in automatic weekly application of learning fulfillment to Family Link."""
 from datetime import time, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import re
@@ -107,7 +107,14 @@ def shared_targets(children, profile):
                for p in children if p['id'] != profile['id'] and p.get('screen_time',{}).get('enabled') is True)
 
 
-async def apply_week(manager, profile, now):
+def weekly_receipt(state, today):
+    """Return only the receipt belonging to the previous Monday–Sunday week."""
+    start = today-timedelta(days=today.weekday()+7)
+    receipt = state.get('screen_time',{})
+    return receipt if receipt.get('week_start') == start.isoformat() else {}
+
+
+async def apply_week(manager, profile, now, *, allow_write=True):
     """Write at most once per target/week; verify a complete, fresh source first.
 
     If the service accepts a write but HA has not yet confirmed it, retain the
@@ -134,18 +141,16 @@ async def apply_week(manager, profile, now):
                 changed = True
         if changed:
             await manager.store.save()
-    if now.weekday() != 0 or now.time() < time(5):
+    if not allow_write or now.weekday() != 0 or now.time() < time(5):
         return
     phase6 = current_state(profile,state,now.date())
     week = phase6.get('weekly')
     start = now.date()-timedelta(days=7)
     end = now.date()-timedelta(days=1)
     if combined:
-        report=weekly(profile,state,now.date())
-        approval=state.get('fulfillment',{}).get('approval',{})
-        if not report['complete'] or approval.get('token')!=report['token'] or approval.get('date')!=now.date().isoformat():
+        week=weekly(profile,state,now.date())
+        if not week['complete']:
             return
-        week={**report,'percent':approval.get('percent')}
     elif phase6.get('status')!='available' or phase6.get('date')!=now.date().isoformat():
         return
     if not week or week.get('week_start')!=start.isoformat() or week.get('week_end')!=end.isoformat():

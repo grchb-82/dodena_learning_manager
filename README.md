@@ -390,7 +390,7 @@ minute-based writable `number.*` entities for the child's Monday–Sunday
 Family Link limits, enter the normal minutes per day, confirm the unit, and set
 minimum/maximum minutes (multiples of five). Disable any other automation
 writing the same entities first. On Monday from 05:00 local time, the rule uses
-by default, that child's complete phase6 previous Monday–Sunday result. In combined mode the same rule uses the parent-approved fulfillment percentage instead:
+by default, that child's complete phase6 previous Monday–Sunday result. In combined mode the same rule automatically uses the weighted fulfillment percentage instead, without weekly parental approval:
 
 `daily limit = clamp(round_half_up(base minutes × weekly percent / 100 to 5 minutes), minimum, maximum)`
 
@@ -424,11 +424,13 @@ use the weighted previous Monday–Sunday result for free screen time. Suggested
 weights: preparation 35%, homework 30%, phase6 25%, grade reporting 10%.
 Adjust to your family's needs (total 100%). Categories without obligations are
 excluded and the remaining weights are normalized. Missing coverage, ambiguous
-or disappeared open tasks, outstanding parent samples and unverified returned
-grades prevent approval rather than creating a penalty. A full seven-day
-observation period is required. No historical completion is invented.
-Approve the calculation on Monday; a different approved percentage requires a
-reason. The integration does not make a new weekly adjustment outside Monday.
+or disappeared open tasks and unverified returned grades prevent automatic
+transfer rather than creating a penalty. A full seven-day observation period
+is required. No historical completion is invented. Pending optional parent
+samples alone do not block the calculation; explicit parent reviews still
+affect the evidence. On Monday from 05:00 local time, the weekly result is
+transferred automatically if the required data and targets are valid.
+The integration does not make a new weekly adjustment outside Monday.
 Only free screen-time number entities explicitly selected by the administrator
 are changed. Prior to activation, configure and verify the seven targets.
 The existing phase6-only model is the default.
@@ -448,7 +450,10 @@ into the grade book. Before the grade is returned, the obligation does not
 count against fulfillment. Parents establish the grace period by indicating
 return. The numerical grade is never used in the screen-time calculation.
 Optional child and parent reminders, parent sample notifications and a
-Monday weekly summary use the assigned notification destinations.
+Monday weekly summary use the assigned notification destinations. The weekly
+summary includes the actual screen-time transfer status. If the configured
+evening notification window is still open, a later full confirmation can be
+reported once.
 
 Automatic budget suggestions consider age band, school form, educational
 level, timetable, school model, homework and prior measured work. A bounded
