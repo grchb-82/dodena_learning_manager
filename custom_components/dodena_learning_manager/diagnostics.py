@@ -5,9 +5,9 @@ import logging
 
 from .const import DOMAIN
 from .models import SourceError, source_stage
-from .planning.budget import age_band, school_day, school_periods
+from .planning.budget import age_band, school_day
 from .task_sync import TaskSync
-from .planning.pedagogy import LIMITS
+from .planning.pedagogy import LIMITS, school_load
 from .planning.preparation import decide, report
 from .feedback.history import latest_for
 from .journal.core import snapshot, reconcile_manual_effort, records_for, managed_effort
@@ -20,11 +20,7 @@ _LOGGER = logging.getLogger(__name__)
 
 def afternoon_time(profile, now, lessons):
     today = now.date()
-    _, end = school_day(lessons,today,now.tzinfo)
-    if profile.get("school_model") == "full" and today.weekday() < 5:
-        periods = school_periods(lessons,today,now.tzinfo)
-        start = min((s for s,_ in periods), default=datetime.combine(today,time(8),now.tzinfo))
-        end = max(end or start, start + timedelta(minutes=int(profile.get("fallback_school_minutes",0)) or 480))
+    _, _, _, end = school_load(profile,today,lessons,now.tzinfo)
     ready = end + timedelta(minutes=30) if end else datetime.combine(today,time(15,30),now.tzinfo)
     return max(ready, datetime.combine(today,time(11),now.tzinfo))
 

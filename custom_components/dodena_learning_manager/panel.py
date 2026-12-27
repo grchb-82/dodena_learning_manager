@@ -12,8 +12,9 @@ from .access import learner_profiles
 from .journal.actions import execute, query, SCHEMAS
 from .journal.core import totals, snapshot
 from .providers.phase6 import link_activity, binding as phase6_binding, current_state as phase6_state, planned_minutes as phase6_minutes
-from .providers.screen_time import DAYS, valid_config, adjusted
+from .providers.screen_time import DAYS, valid_config, adjusted, confirmed_minutes
 from .fulfillment import options, weekly, source_key
+from .planning.pedagogy import SCHOOL_TIME_POLICY
 from .panel_actions import ACTIONS, LEARNER_ACTIONS, execute as workflow_action
 from .notifications import settings as notification_settings
 from .providers.signal import child_settings, parent_settings
@@ -76,7 +77,9 @@ def build_snapshot(manager,user,msg,today):
              and not r.get('completed_on') and not r.get('dismissed') and not r.get('pending_update')
              and r.get('exam_day','')>iso and r.get('due','')<=iso]
     phase6 = phase6_state(profile,state,today)
-    preview = deepcopy(state.get('preview',{})) if state.get('preview',{}).get('date')==iso else {}
+    cached_preview = state.get('preview',{})
+    preview = deepcopy(cached_preview) if (cached_preview.get('date')==iso and
+                                           cached_preview.get('school_time_policy')==SCHOOL_TIME_POLICY) else {}
     if preview.get('days') and preview['days'][0].get('date')==iso:
         row=preview['days'][0]
         if phase6.get('status')=='available':
@@ -115,7 +118,7 @@ def build_snapshot(manager,user,msg,today):
     grades.sort(key=lambda r:r['exam_date'],reverse=True)
     checks=[{'id':k,**c,'title':data['rows'][k]['title']}
             for k,c in data.get('checks',{}).items() if k in data.get('rows',{})] if user.is_admin else []
-    admin_settings={'advanced':cfg,'screen':screen,'notifications':notification_settings(manager.config),
+    admin_settings={'advanced':cfg,'screen':{**screen,'confirm_minutes':confirmed_minutes(screen)},'notifications':notification_settings(manager.config),
                     'profile':{k:profile.get(k) for k in ('school_type','education_level','grade_year','budget_override','rest_day','budget_strategy','subject_levels_text')},
                     'signal':child_settings(profile),'signal_parents':parent_settings(manager.config),
                     'signal_available':bool(user.is_admin and manager.hass.services.has_service('notify','signal'))}
@@ -148,7 +151,8 @@ async def ws_panel(hass,connection,msg):
     try:
         async with manager.lock:
             if manager.stopping:
-                raise PermissionError('Unloaded')
+                connection.send_error(msg['id'],'not_found','MATHEMARCH unavailable')
+                return
             result = build_snapshot(manager,connection.user,msg,dt_util.now().date())
     except PermissionError:
         connection.send_error(msg['id'],'unauthorized','No access to this learning profile')
@@ -179,7 +183,8 @@ async def ws_action(hass,connection,msg):
         data = {**msg['data'],'child':profile['id']}
         if action in ACTIONS:
             async with manager.lock:
-                if manager.stopping or not selected_profile(manager,user,profile['id']):
+                profile = selected_profile(manager,user,profile['id'])
+                if manager.stopping or not profile:
                     raise PermissionError('Unavailable')
                 result=await workflow_action(manager,profile,user,action,msg['data'],dt_util.now())
         elif action == 'link_phase6':
@@ -232,9 +237,15 @@ async def register(hass,manager):
     data['manager'] = manager
 
 
+def remove_orphaned_panel(hass):
+    data = hass.data.get(KEY,{})
+    if not data.get('manager') and data.pop('panel',False):
+        frontend.async_remove_panel(hass,PATH)
+
+
 def unregister(hass,manager):
     data = hass.data.get(KEY,{})
     if data.get('manager') is manager:
         data.pop('manager',None)
-        if data.pop('panel',False):
-            frontend.async_remove_panel(hass,PATH)
+        if not getattr(manager,'reloading',False):
+            remove_orphaned_panel(hass)

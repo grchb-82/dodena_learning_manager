@@ -74,6 +74,7 @@ const style = `
 const WEEKDAYS = {
   monday:'Montag',tuesday:'Dienstag',wednesday:'Mittwoch',thursday:'Donnerstag',friday:'Freitag',saturday:'Samstag',sunday:'Sonntag'
 };
+const SETTINGS_ACTIONS=new Set(['save_settings','save_screen','save_notifications','save_signal','save_signal_parents']);
 const PARTS={learning:'Prüfungsvorbereitung',homework:'Hausaufgaben',phase6:'phase6',grades:'Notenrückmeldung'};
 const STATUS={open:'Offen',completed:'Erledigt',late:'Verspätet / offen',unknown:'Unklar',excused:'Entschuldigt',waiting:'Noch nicht zurückgegeben',returned:'Rückmeldung fällig',reported:'Gemeldet – Bestätigung offen',confirmed:'Bestätigt',excluded:'Nicht relevant'};
 const REVIEW=[['confirmed','Erledigt'],['partial','Teilweise erledigt'],['not_done','Nicht erledigt'],['excused','Entschuldigt'],['unclear','Unklar']];
@@ -81,6 +82,10 @@ function toggle(value){
   const node=input('checkbox');
   node.checked=Boolean(value);
   return node;
+}
+function settingNumber(node){
+  // Clearing an input is not the same as intentionally selecting zero.
+  return String(node.value).trim()===''?null:Number(node.value);
 }
 function numericInput(value,min,max,step=1){
   const node=input('number',value);
@@ -168,6 +173,7 @@ class MathemarchPanel extends HTMLElement {
     this.subject='';
     this.generation=0;
     this.busy=false;
+    this.clearSettingsState();
   }
   set hass(value){
     const previous=this._hass?.user?.id;
@@ -176,6 +182,7 @@ class MathemarchPanel extends HTMLElement {
       this.generation++;
       this.data=null;
       this.pendingLog=null;
+      this.clearSettingsState();
       this.notice='';
       this.child='';
       this.exam='';
@@ -199,6 +206,74 @@ class MathemarchPanel extends HTMLElement {
     this.generation++;
     this.busy=false;
     this.data=null;
+    this.clearSettingsState();
+  }
+  clearSettingsState(){
+    // Drafts may contain private notification settings. Keep them only in
+    // this panel instance and never carry them across users or profiles.
+    this.settingsDrafts={};
+    this.settingsReaders={};
+    this.settingsFeedbackNodes={};
+    this.settingsStatus={};
+    this.committedSettings=new Set();
+  }
+  trackSettings(action,fields){
+    const read=()=>Object.fromEntries(Object.entries(fields).map(([k,node])=>[
+      k,node.type==='checkbox'?Boolean(node.checked):node.value
+    ]));
+    const draft=this.settingsDrafts[action];
+    if(draft){
+      for(const [k,node] of Object.entries(fields)){
+        if(!Object.prototype.hasOwnProperty.call(draft,k))continue;
+        if(node.type==='checkbox')node.checked=draft[k];
+        else node.value=draft[k];
+      }
+    }
+    const remember=()=>{this.settingsDrafts[action]=read();};
+    const changed=()=>{
+      remember();
+      this.settingsStatus[action]={text:'Ungespeicherte Änderungen.'};
+      const status=this.settingsFeedbackNodes[action];
+      if(status){
+        status.textContent=this.settingsStatus[action].text;
+        status.className='muted';
+        status.setAttribute('role','status');
+        status.hidden=false;
+      }
+    };
+    for(const node of Object.values(fields)){
+      node.disabled=this.busy||this.committedSettings.size>0;
+      node.addEventListener('input',changed);
+      node.addEventListener('change',changed);
+    }
+    this.settingsReaders[action]=remember;
+  }
+  settingsFeedback(action){
+    const status=this.settingsStatus[action];
+    const node=el('p',status?.error?'alert':'muted',status?.text||'');
+    node.setAttribute('role',status?.error?'alert':'status');
+    node.hidden=!status;
+    this.settingsFeedbackNodes[action]=node;
+    return node;
+  }
+  settingsButton(label,action,payload){
+    const control=button(label,()=>this.action(action,payload()),'primary');
+    control.disabled=this.busy||this.committedSettings.size>0;
+    return control;
+  }
+  async readPanel(request,generation,retry){
+    // A settings update reloads the HA config entry. Retry reads only;
+    // never retry a write that might already have been accepted.
+    const delays=[500,1000,1500,2000,3000,3000];
+    for(let i=0;;i++){
+      try{return await this._hass.callWS(request);}
+      catch(e){
+        if(!retry||e?.code!=='not_found'||i>=delays.length||
+           generation!==this.generation||!this.isConnected)throw e;
+        await new Promise(resolve=>setTimeout(resolve,delays[i]));
+        if(generation!==this.generation||!this.isConnected)throw e;
+      }
+    }
   }
   async load(){
     if(!this._hass||this.busy)return;
@@ -207,7 +282,7 @@ class MathemarchPanel extends HTMLElement {
     const generation=++this.generation;
     this.render();
     try{
-      const data=await this._hass.callWS({
+      const data=await this.readPanel({
         type:`${NS}/panel`,...(this.child?{
           child_id:this.child
         }:{
@@ -218,14 +293,27 @@ class MathemarchPanel extends HTMLElement {
           subject:this.subject
         }:{
         }),offset:this.offset
-      });
+      },generation,this.committedSettings.size>0);
       if(generation!==this.generation||!this.isConnected)return;
+      if(!data.admin||(this.child&&data.child_id!==this.child))this.clearSettingsState();
       this.data=data;
       this.child=data.child_id;
+      for(const action of this.committedSettings){
+        delete this.settingsDrafts[action];
+        this.settingsStatus[action]={text:'Erfolgreich gespeichert.'};
+      }
+      this.committedSettings.clear();
     }catch(e){
       if(generation!==this.generation)return;
-      this.data=null;
-      this.error='MATHEMARCH ist nicht verfügbar oder du hast keinen Zugriff auf dieses Lernprofil.';
+      if(this.committedSettings.size&&e?.code!=='unauthorized'){
+        this.error='Speicherung bestätigt. Gespeicherte Werte konnten noch nicht geladen werden – bitte aktualisieren.';
+        for(const action of this.committedSettings)
+          this.settingsStatus[action]={error:true,text:'Gespeichert, aber Anzeige noch nicht aktualisiert.'};
+      }else{
+        this.data=null;
+        if(e?.code==='unauthorized')this.clearSettingsState();
+        this.error='MATHEMARCH ist nicht verfügbar oder du hast keinen Zugriff auf dieses Lernprofil.';
+      }
     }finally{
       if(generation===this.generation){
         this.busy=false;
@@ -235,6 +323,12 @@ class MathemarchPanel extends HTMLElement {
   }
   async action(action,data){
     if(this.busy||!this.data)return;
+    const saving=SETTINGS_ACTIONS.has(action);
+    if(saving&&this.committedSettings.size)return; // Refresh acknowledged changes first.
+    if(saving){
+      this.settingsReaders[action]?.();
+      this.settingsStatus[action]={text:'Wird gespeichert …'};
+    }
     this.busy=true;
     this.error='';
     this.notice='';
@@ -247,11 +341,28 @@ class MathemarchPanel extends HTMLElement {
       if(generation!==this.generation||!this.isConnected)return;
       if(action==='log_study')this.pendingLog=null;
       if(action==='test_signal')this.notice=`Signal-Test: ${result.accepted} durch den Dienst angenommen.`;
+      if(saving){
+        this.committedSettings.add(action);
+        this.settingsStatus[action]={text:'Gespeichert – Werte werden neu geladen …'};
+      }
       this.busy=false;
       await this.load();
     }catch(e){
       if(generation===this.generation){
-        this.error=action==='test_signal'?'Signal-Test nicht bestätigt. Bitte gespeicherte Empfänger und Dienst prüfen.':'Änderung nicht gespeichert. Bitte Eingaben und Berechtigung prüfen.';
+        if(saving){
+          let message='Speicherung nicht bestätigt. Bitte aktualisieren, bevor du erneut speicherst.';
+          if(e?.code==='invalid_format'||e?.code==='unauthorized'){
+            message=action==='save_screen'&&e?.code==='invalid_format'
+              ?'Nicht gespeichert. Bitte Entitäten, Minutenwerte und Bestätigung prüfen.'
+              :'Nicht gespeichert. Bitte Eingaben und Berechtigung prüfen.';
+          }
+          this.settingsStatus[action]={error:true,text:message};
+          this.error=message;
+          if(e?.code==='unauthorized'){
+            this.clearSettingsState();
+            this.data=null;
+          }
+        }else this.error=action==='test_signal'?'Signal-Test nicht bestätigt. Bitte gespeicherte Empfänger und Dienst prüfen.':'Änderung nicht gespeichert. Bitte Eingaben und Berechtigung prüfen.';
         this.busy=false;
         this.render();
       }
@@ -261,6 +372,8 @@ class MathemarchPanel extends HTMLElement {
     if(this.timerTicker)clearInterval(this.timerTicker);
     this.timerTicker=null;
     const root=this.shadowRoot;
+    this.settingsReaders={};
+    this.settingsFeedbackNodes={};
     root.replaceChildren();
     root.append(el('style','',style));
     const shell=el('main','shell');
@@ -283,6 +396,7 @@ class MathemarchPanel extends HTMLElement {
     const names=data.children.map(c=>[c.id,c.name]);
     const childSelection=select(names,this.child,v=>{
       this.child=v;
+      this.clearSettingsState();
       this.notice='';
       this.exam='';
       this.subject='';
@@ -295,10 +409,15 @@ class MathemarchPanel extends HTMLElement {
     if(!tabs.includes(this.tab))this.tab='Übersicht';
     const nav=el('nav','nav');
     nav.setAttribute('aria-label','MATHEMARCH Bereiche');
-    for(const tab of tabs)nav.append(button(tab,()=>{
-      this.tab=tab;
-      this.render();
-    },this.tab===tab?'active':''));
+    for(const tab of tabs){
+      const control=button(tab,()=>{
+        if(this.busy)return;
+        this.tab=tab;
+        this.render();
+      },this.tab===tab?'active':'');
+      control.disabled=this.busy;
+      nav.append(control);
+    }
     add(shell,add(el('div','controls'),label('Lernprofil',childSelection),this.busy?empty('Aktualisiere …'):null),nav);
     const content=el('div');
     shell.append(content);
@@ -553,7 +672,7 @@ class MathemarchPanel extends HTMLElement {
     c.append(empty('Vorschau – geschätzte Zeiten und mögliche Lernaufgaben, keine verbindliche Zuteilung.'));
     for(const r of days){
       const day=card(r.date);
-      add(day,line(r.rest?'Ruhetag / Freistellung':'Lernbudget',minute(r.budget)),line('Schulzeit',minute(r.school_minutes)));
+      add(day,line(r.rest?'Ruhetag / Freistellung':'Lernbudget',minute(r.budget)),line('Schulzeit',minute(r.school_minutes)+(r.timetable_fallback?' · geschätzt':'')));
       for(const h of r.homework||[])day.append(line(h.title,minute(h.minutes)));
       for(const a of r.preparation||[])day.append(line(a.subject+' · Vorbereitung',minute(a.minutes)));
       if(r.phase6_cards!=null)day.append(line('phase6',r.phase6_cards+' Karten'+(r.phase6_minutes!=null?' · '+minute(r.phase6_minutes):'')));
@@ -677,26 +796,39 @@ class MathemarchPanel extends HTMLElement {
     for(const [k,v] of Object.entries(cfg.weights)){weights[k]=numericInput(v,0,100);weightForm.append(label(PARTS[k]+' %',weights[k]));}
     const samples=numericInput(cfg.samples,0,5),remind=toggle(cfg.grade_reminders),child=numericInput(cfg.child_reminder_days,1,30),parent=numericInput(cfg.parent_reminder_days,1,60),grace=numericInput(cfg.grade_grace_days,1,30),report=toggle(cfg.weekly_report);
     const exceptions=el('textarea');exceptions.rows=3;exceptions.value=cfg.exceptions.map(x=>[x.start,x.end,x.kind].join(';')).join('\n');
+    this.trackSettings('save_settings',{school,level,year,override,strategy,rest,subjects,adaptive,mode,...weights,
+      samples,remind,child,parent,grace,report,exceptions});
     add(c,add(el('div','controls'),label('Schulform',school),label('Niveau',level),label('Klasse (0 = automatisch)',year),label('Minuten-Vorgabe (0 = automatisch)',override),label('Budgetstrategie',strategy),label('Ruhetag',rest),label('Fachniveau (z. B. Mathe=E)',subjects),label('Automatisches Budget',adaptive),label('Bildschirmzeit-Modell',mode)),
       empty('Gewichte zusammen 100 %. Nicht relevante Kategorien werden herausgerechnet; unklare Daten blockieren die Freigabe.'),
       weightForm,add(el('div','controls'),label('Stichproben pro Woche',samples),label('Notenerinnerungen',remind),label('Kind nach Tagen',child),label('Eltern nach Tagen',parent),label('Frist nach Rückgabe (Tage)',grace),label('Wochenbericht an Eltern',report),label('Ausnahmen: Start;Ende;holiday/illness/excused',exceptions)),
-      button('Lerneinstellungen speichern',()=>this.action('save_settings',{
-        school_type:school.value,education_level:level.value,grade_year:Number(year.value),budget_override:Number(override.value),budget_strategy:strategy.value,rest_day:rest.value,subject_levels_text:subjects.value,
-        advanced:{mode:mode.value,weights:Object.fromEntries(Object.entries(weights).map(([k,v])=>[k,Number(v.value)])),samples:Number(samples.value),grade_reminders:remind.checked,child_reminder_days:Number(child.value),parent_reminder_days:Number(parent.value),grade_grace_days:Number(grace.value),weekly_report:report.checked,adaptive_budget:adaptive.checked,exceptions:exceptions.value.split('\n').filter(x=>x.trim()).map(x=>{const [start,end,kind]=x.split(';').map(v=>v.trim());return {start,end,kind};})}
-      }),'primary'));
+      this.settingsButton('Lerneinstellungen speichern','save_settings',()=>({
+        school_type:school.value,education_level:level.value,grade_year:settingNumber(year),budget_override:settingNumber(override),budget_strategy:strategy.value,rest_day:rest.value,subject_levels_text:subjects.value,
+        advanced:{mode:mode.value,weights:Object.fromEntries(Object.entries(weights).map(([k,v])=>[k,settingNumber(v)])),samples:settingNumber(samples),grade_reminders:remind.checked,child_reminder_days:settingNumber(child),parent_reminder_days:settingNumber(parent),grade_grace_days:settingNumber(grace),weekly_report:report.checked,adaptive_budget:adaptive.checked,exceptions:exceptions.value.split('\n').filter(x=>x.trim()).map(x=>{const [start,end,kind]=x.split(';').map(v=>v.trim());return {start,end,kind};})}
+      })),this.settingsFeedback('save_settings'));
     root.append(c);
   }
   screenSettings(root,settings){
     const c=card('Family Link · Freie Bildschirmzeit'),s=settings.screen||{};
-    const enabled=toggle(s.enabled),confirm=toggle(false),low=numericInput(s.minimum??0,0,1440,5),high=numericInput(s.maximum??1440,0,1440,5);
+    const enabled=toggle(s.enabled),confirm=toggle(s.confirm_minutes),low=numericInput(s.minimum??0,0,1440,5),high=numericInput(s.maximum??1440,0,1440,5);
     const targets={},bases={};
     c.append(label('Automatische Übertragung',enabled));
     for(const [d,title] of Object.entries(WEEKDAYS)){
       targets[d]=input('text',s.targets?.[d]||'','number.…');bases[d]=numericInput(s.bases?.[d]??0,0,1440);
+      // A changed target mapping needs explicit confirmation again.
+      targets[d].addEventListener('input',()=>{confirm.checked=false;});
       c.append(add(el('div','controls'),label(title+' · Entität',targets[d]),label('Grundzeit (min)',bases[d])));
     }
+    this.trackSettings('save_screen',{enabled,confirm,low,high,
+      ...Object.fromEntries(Object.entries(targets).map(([k,v])=>['target_'+k,v])),
+      ...Object.fromEntries(Object.entries(bases).map(([k,v])=>['base_'+k,v]))});
     add(c,add(el('div','controls'),label('Minimum',low),label('Maximum',high),label('Ich bestätige sieben freie Bildschirmzeit-Entitäten in Minuten',confirm)),
-      button('Bildschirmzeit speichern',()=>this.action('save_screen',{enabled:enabled.checked,targets:Object.fromEntries(Object.entries(targets).map(([k,v])=>[k,v.value])),bases:Object.fromEntries(Object.entries(bases).map(([k,v])=>[k,Number(v.value)])),minimum:Number(low.value),maximum:Number(high.value),confirm_minutes:confirm.checked}),'primary'));
+      empty('Gespeicherter Status: '+(s.enabled?'Automatische Übertragung aktiv':'Automatische Übertragung deaktiviert')+
+        (s.confirm_minutes?' · Entitäten bestätigt':' · Entitäten nicht bestätigt')),
+      this.settingsButton('Bildschirmzeit speichern','save_screen',()=>({enabled:enabled.checked,
+        targets:Object.fromEntries(Object.entries(targets).map(([k,v])=>[k,v.value])),
+        bases:Object.fromEntries(Object.entries(bases).map(([k,v])=>[k,settingNumber(v)])),
+        minimum:settingNumber(low),maximum:settingNumber(high),confirm_minutes:confirm.checked})),
+      this.settingsFeedback('save_screen'));
     root.append(c);
   }
   signalSettings(root,settings){
@@ -711,14 +843,18 @@ class MathemarchPanel extends HTMLElement {
     parents.rows=3;
     parents.value=(family.phones||[]).join('\n');
     const parentChannel=select(modes,family.mode||'app');
+    this.trackSettings('save_signal',{channel,phone});
+    this.trackSettings('save_signal_parents',{parentChannel,parents});
     add(c,empty(settings.signal_available?'Signal-Dienst verfügbar.':'Signal-Dienst notify.signal nicht verfügbar.'),
       empty('Signal versendet Textnachrichten; interaktive Lernfeedback-Schaltflächen benötigen die Companion App. Bei Signal-only sind diese App-Abfragen pausiert.'),
       add(el('div','controls'),label('Kanal für dieses Kind',channel),label('Signal-Telefonnummer',phone)),
-      button('Signal für Kind speichern',()=>this.action('save_signal',{mode:channel.value,phone:phone.value}),'primary'),
+      this.settingsButton('Signal für Kind speichern','save_signal',()=>({mode:channel.value,phone:phone.value})),
+      this.settingsFeedback('save_signal'),
       button('Testnachricht an Kind',()=>this.action('test_signal',{recipient:'child'})),
       empty('Eltern · gemeinsame Einstellungen'),
       add(el('div','controls'),label('Kanal für Eltern',parentChannel),label('Internationale Telefonnummern, je Zeile eine',parents)),
-      button('Signal für Eltern speichern',()=>this.action('save_signal_parents',{mode:parentChannel.value,phones:parents.value.split('\n').map(v=>v.trim()).filter(Boolean)}),'primary'),
+      this.settingsButton('Signal für Eltern speichern','save_signal_parents',()=>({mode:parentChannel.value,phones:parents.value.split('\n').map(v=>v.trim()).filter(Boolean)})),
+      this.settingsFeedback('save_signal_parents'),
       button('Testnachrichten an Eltern',()=>this.action('test_signal',{recipient:'parents'})),
       empty('Testnachrichten verwenden ausschließlich bereits gespeicherte und aktivierte Empfänger (höchstens eine je Minute).'));
     root.append(c);
@@ -732,7 +868,10 @@ class MathemarchPanel extends HTMLElement {
       fields[k]=typeof v==='boolean'?toggle(v):input('text',v);
       c.append(label(names[k]||k,fields[k]));
     }
-    c.append(button('Benachrichtigungen speichern',()=>this.action('save_notifications',{notifications:Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.type==='checkbox'?v.checked:v.value]))}),'primary'));
+    this.trackSettings('save_notifications',fields);
+    add(c,this.settingsButton('Benachrichtigungen speichern','save_notifications',()=>({
+      notifications:Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.type==='checkbox'?v.checked:v.value]))
+    })),this.settingsFeedback('save_notifications'));
     root.append(c);
   }
 }

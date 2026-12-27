@@ -44,7 +44,19 @@ async def async_setup_entry(hass,entry):
 
 
 async def _reload(hass,entry):
-    await hass.config_entries.async_reload(entry.entry_id)
+    # Configuration saves reload the manager and its profile-bound entities.
+    # Keep the sidebar mounted while the old manager is being replaced.
+    manager = entry.runtime_data
+    manager.reloading = True
+    try:
+        await hass.config_entries.async_reload(entry.entry_id)
+    finally:
+        manager.reloading = False
+        try:
+            from .panel import remove_orphaned_panel
+            remove_orphaned_panel(hass)
+        except Exception as exc:
+            _LOGGER.warning("MATHEMARCH sidebar cleanup interrupted (%s)",type(exc).__name__)
 
 
 async def async_unload_entry(hass,entry):

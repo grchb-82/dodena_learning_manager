@@ -7,7 +7,7 @@ from .fulfillment import (options, validated_options, data_for, parent_review, c
 from .grade_reporting import act as grade_action, synchronize
 from .study_timer import act as timer_action
 from .providers.homework_copy import marker_lines
-from .providers.screen_time import DAYS, valid_config, shared_targets, number_target, adjusted
+from .providers.screen_time import valid_config, configured_screen
 from .planning.pedagogy import SCHOOL_TYPES, LEVELS, REST_DAYS, STRATEGIES, parse_levels
 from .notifications import validated as validated_notifications
 from .providers.signal import (validated_child, validated_parents, validate_unique,
@@ -111,20 +111,7 @@ def save_settings(manager,profile,data):
 
 def save_screen(manager,profile,data):
     require_fields(data,('enabled','targets','bases','minimum','maximum','confirm_minutes'),('enabled',))
-    if type(data['enabled']) is not bool:
-        raise ValueError('Invalid switch')
-    if not data['enabled']:
-        update_config(manager,profile,{'screen_time':{**profile.get('screen_time',{}),'enabled':False}})
-        return
-    config={k:v for k,v in data.items() if k!='confirm_minutes'}
-    candidate={**profile,'screen_time':config}
-    if (data.get('confirm_minutes') is not True or not valid_config(config)
-            or (options(profile)['mode']!='combined' and not profile.get('phase6'))
-            or shared_targets(manager.config['children'],candidate)):
-        raise ValueError('Invalid Family Link configuration')
-    if any(not all(number_target(manager.hass.states.get(config['targets'][d]),adjusted(config['bases'][d],percent,config.get('minimum',0),config.get('maximum',1440)))
-                   for percent in (0,100)) for d in DAYS):
-        raise ValueError('Invalid Family Link target')
+    config = configured_screen(profile,data,manager.config['children'],manager.hass.states)
     update_config(manager,profile,{'screen_time':config})
 
 

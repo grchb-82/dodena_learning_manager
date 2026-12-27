@@ -1,7 +1,7 @@
 """Read-only, seven-day planning outlook without reservations or remote writes."""
 from datetime import timedelta
 from copy import deepcopy
-from .planning.pedagogy import day_plan, home_fraction, level_for
+from .planning.pedagogy import day_plan, home_fraction, level_for, SCHOOL_TIME_POLICY
 from .planning.daily import active_exams
 from .planning.preparation import context_for
 from .journal.core import records_for
@@ -47,9 +47,10 @@ def build_preview(profile,state,today,tz,lessons,exams,*,days=7):
                     preparation.append({'subject':exam.study_subject,'minutes':minutes})
                     room-=minutes
         row={'date':iso,'budget':plan.guide,'school_minutes':plan.school_minutes,
-             'homework':homework,'preparation':preparation,'rest':plan.rest}
+             'homework':homework,'preparation':preparation,'rest':plan.rest,
+             'timetable_fallback':plan.timetable_fallback}
         if info.get('status')=='available':
             row['phase6_cards']=sum(r['cards'] for r in reviews)
             row['phase6_minutes']=planned_minutes(reviews)
         rows.append(row)
-    return {'date':today.isoformat(),'status':'available','days':rows}
+    return {'date':today.isoformat(),'status':'available','days':rows,'school_time_policy':SCHOOL_TIME_POLICY}

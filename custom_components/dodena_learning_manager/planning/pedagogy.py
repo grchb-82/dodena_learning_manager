@@ -23,6 +23,7 @@ SCHOOL_TYPES = ("unknown", "primary", "basic", "intermediate", "community",
 LEVELS = ("auto", "G", "M", "E", "primary", "upper")
 STRATEGIES = ("flexible", "strict")
 REST_DAYS = ("auto", "saturday", "sunday", "none")
+SCHOOL_TIME_POLICY = "school-time-v2"
 
 
 @dataclass(frozen=True)
@@ -68,30 +69,49 @@ def measured_refinement(profile,state,today):
     return 0
 
 
+def school_load(profile, today, lessons, tz):
+    """Return minutes, estimate flag, long-day flag and school end.
+
+    An empty *successful* calendar is a day without lessons. None means no
+    verified timetable is available and is used only for indicative budgets.
+    """
+    from ..fulfillment import options
+    iso = today.isoformat()
+    holiday = any(r['kind'] == 'holiday' and r['start'] <= iso <= r['end']
+                  for r in options(profile)['exceptions'])
+    periods = school_periods(lessons, today, tz) if lessons is not None else []
+    if holiday:
+        return 0, False, False, None
+    weekday = today.weekday() < 5
+    full = profile.get("school_model") == "full"
+    fallback = lessons is None
+    school_minutes, end = 0, None
+    if periods:
+        start = min(s for s, _ in periods)
+        end = max(e for _, e in periods)
+        school_minutes = round((end-start).total_seconds() / 60)
+        # A care floor applies only on days with confirmed lessons.
+        if weekday and full:
+            care_floor = int(profile.get("fallback_school_minutes", 0)) or 480
+            if care_floor > school_minutes:
+                school_minutes = care_floor
+                end = start + timedelta(minutes=care_floor)
+                fallback = True
+    elif fallback and weekday:
+        school_minutes = int(profile.get("fallback_school_minutes", 0)) or (480 if full else 360)
+    long = school_minutes > 360 or bool(end and end.hour >= 15) or (full and weekday and school_minutes > 0)
+    return school_minutes, fallback, long, end
+
+
 def day_plan(profile, today, lessons, tz, active, state):
     band = age_band(profile.get("birthday"), profile.get("age_band", "13-15"), today)
-    periods = school_periods(lessons, today, tz)
-    fallback = not periods and today.weekday() < 5
-    school_minutes = 0
-    if periods:
-        school_minutes = round((max(e for _, e in periods) - min(s for s, _ in periods)).total_seconds() / 60)
-    elif fallback:
-        school_minutes = int(profile.get("fallback_school_minutes", 0)) or (480 if profile.get("school_model") == "full" else 360)
-    # Full-day care can be missing from the teaching calendar; explicit duration
-    # provides a floor only in full-day mode, including known short lesson days.
-    if periods and today.weekday() < 5 and profile.get("school_model") == "full":
-        care_floor = int(profile.get("fallback_school_minutes", 0)) or 480
-        if care_floor > school_minutes:
-            school_minutes = care_floor
-            fallback = True
+    school_minutes, fallback, long, _ = school_load(profile,today,lessons,tz)
     # A school event on a weekend also contributes load.
     index = 0 if school_minutes <= 240 else 1 if school_minutes <= 360 else 2 if school_minutes <= 480 else 3
     values = GUIDES[band]
     guide = min(values[index], values[4 if today.weekday() == 5 else 5]) if today.weekday() >= 5 else values[index]
     # Flexible headroom only on short/medium non-Sunday days with a near exam.
     extra, session_cap, task_cap = LIMITS[band]
-    late = bool(periods and max(e for _, e in periods).hour >= 15)
-    long = school_minutes > 360 or late or (profile.get("school_model") == "full" and today.weekday() < 5)
     if long and today.weekday() < 5:
         guide = min(guide, values[2])
     # School/education level can reduce a guide, never exceed the age/load cap.

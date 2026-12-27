@@ -130,7 +130,7 @@ def budget_preview(identity, old):
         return {"band": "—", "budget": "—"}
     profile = {**old, **identity}
     band = age_band(profile.get("birthday"), profile.get("age_band", "13-15"), today)
-    return {"band": band, "budget": str(day_plan(profile, today, [], dt_util.now().tzinfo, [], {}).guide)}
+    return {"band": band, "budget": str(day_plan(profile, today, None, dt_util.now().tzinfo, [], {}).guide)}
 
 
 def notify_valid(hass,value):

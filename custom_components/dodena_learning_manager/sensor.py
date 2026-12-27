@@ -6,7 +6,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, VERSION
 from .diagnostics import next_plan
 from .planning.budget import age_band
-from .planning.pedagogy import day_plan
+from .planning.pedagogy import day_plan, SCHOOL_TIME_POLICY
 from .models import digest
 import json
 from .grades.book import new_book, summary
@@ -49,10 +49,14 @@ class BudgetSensor(ChildSensor):
     async def async_update(self):
         today = dt_util.now().date()
         state = self.child_state()
-        confirmed = (state.get("budget_day") == today.isoformat()
+        diag=state.get("diagnostics",{})
+        source_failed=(diag.get("started","")[:10]==today.isoformat()
+                       and diag.get("status")=="error" and diag.get("reason")=="timetable_source_failed")
+        confirmed = (not source_failed and state.get("budget_day") == today.isoformat()
+                     and state.get("budget_school_time_policy")==SCHOOL_TIME_POLICY
                      and state.get("budget_timetable") == self.profile["timetable"]
                      and state.get("budget_profile") == digest(json.dumps(self.profile,sort_keys=True)))
-        fallback = day_plan(self.profile,today,[],dt_util.now().tzinfo,[],state)
+        fallback = day_plan(self.profile,today,None,dt_util.now().tzinfo,[],state)
         self._attr_native_value = state["budget"] if confirmed else fallback.guide
         self._attr_extra_state_attributes = {
             "age_band": age_band(self.profile.get("birthday"),self.profile.get("age_band","13-15"),today),

@@ -7,19 +7,67 @@ from .phase6 import current_state
 DAYS = ('monday','tuesday','wednesday','thursday','friday','saturday','sunday')
 
 
-def valid_config(config):
-    if not isinstance(config,dict) or config.get('enabled') is not True:
+def valid_values(config, *, complete=True):
+    """Validate editable values even when automatic transfer is disabled."""
+    if not isinstance(config,dict):
         return False
     targets, bases = config.get('targets'), config.get('bases')
     if not isinstance(targets,dict) or not isinstance(bases,dict) or set(targets) != set(DAYS) or set(bases) != set(DAYS):
         return False
-    if (any(not isinstance(v,str) or not re.fullmatch(r'number\.[a-z0-9_]+',v) for v in targets.values())
-            or len(set(targets.values())) != 7):
+    if any(not isinstance(v,str) or (not v and complete)
+           or (v and (len(v)>255 or not re.fullmatch(r'number\.[a-z0-9_]+',v)))
+           for v in targets.values()):
+        return False
+    assigned = [v for v in targets.values() if v]
+    if len(set(assigned)) != len(assigned):
         return False
     low, high = config.get('minimum',0), config.get('maximum',1440)
     return (type(low) is int and type(high) is int and 0 <= low <= high <= 1440
             and low % 5 == high % 5 == 0
             and all(type(v) is int and 0 <= v <= 1440 for v in bases.values()))
+
+
+def confirmed_minutes(config):
+    # Previous releases only persisted complete target mappings after
+    # confirmation, including configurations subsequently disabled.
+    return valid_values(config) and config.get('confirm_minutes',True) is True
+
+
+def valid_config(config):
+    return (isinstance(config,dict) and config.get('enabled') is True
+            and confirmed_minutes(config))
+
+
+def configured_screen(profile, data, children, states):
+    """Build a detached, validated configuration without writing to Family Link."""
+    if not isinstance(data,dict) or type(data.get('enabled')) is not bool:
+        raise ValueError('Invalid switch')
+    enabled = data['enabled']
+    previous = profile.get('screen_time',{})
+    if set(data)=={'enabled'} and not enabled:
+        return {**previous,'enabled':False}
+    required = {'enabled','targets','bases','confirm_minutes'}
+    if not required<=set(data) or set(data)-required-{'minimum','maximum'}:
+        raise ValueError('Incomplete Family Link settings')
+    if type(data['confirm_minutes']) is not bool:
+        raise ValueError('Invalid confirmation')
+    config = {'minimum':0,'maximum':1440,**data,
+              'targets':dict(data['targets']) if isinstance(data['targets'],dict) else data['targets'],
+              'bases':dict(data['bases']) if isinstance(data['bases'],dict) else data['bases']}
+    if not valid_values(config,complete=enabled):
+        raise ValueError('Invalid Family Link settings')
+    # Incomplete disabled drafts are saved without claiming confirmation.
+    config['confirm_minutes'] = bool(data['confirm_minutes'] and valid_values(config))
+    if not enabled:
+        return config
+    from ..fulfillment import options
+    if (not valid_config(config) or (options(profile)['mode']!='combined' and not profile.get('phase6'))
+            or shared_targets(children,{**profile,'screen_time':config})):
+        raise ValueError('Invalid Family Link configuration')
+    if any(not all(number_target(states.get(config['targets'][d]),adjusted(config['bases'][d],percent,
+                   config['minimum'],config['maximum'])) for percent in (0,100)) for d in DAYS):
+        raise ValueError('Invalid Family Link target')
+    return config
 
 
 def adjusted(base, percent, minimum=0, maximum=1440):

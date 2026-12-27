@@ -4,7 +4,7 @@ import re
 import voluptuous as vol
 from homeassistant.helpers import selector
 from .providers.phase6 import choices, collection_key, valid_id
-from .providers.screen_time import DAYS, valid_config, shared_targets, number_target, adjusted
+from .providers.screen_time import DAYS, configured_screen, confirmed_minutes
 from .fulfillment import options
 
 
@@ -101,23 +101,22 @@ class ExternalOptionsMixin:
         old = profile.get('screen_time',{})
         errors = {}
         if user_input is not None:
-            if not user_input.get('enabled'):
-                profile['screen_time'] = {**old,'enabled':False}
-                return self._finish_external()
-            config = {'enabled':True,'targets':{d:user_input.get('target_'+d,'') for d in DAYS},
+            config = {'enabled':user_input.get('enabled',False),
+                      'targets':{d:user_input.get('target_'+d) or '' for d in DAYS},
                       'bases':{d:user_input.get('base_'+d,0) for d in DAYS},
-                      'minimum':user_input.get('minimum',0),'maximum':user_input.get('maximum',1440)}
-            potential = {**profile,'screen_time':config}
-            if ((not profile.get('phase6') and options(profile)['mode']!='combined') or not valid_config(config) or shared_targets(self._data['children'],potential)
-                    or not user_input.get('confirm_minutes') or any(not all(number_target(self.hass.states.get(config['targets'][d]),
-                        adjusted(config['bases'][d],percent,config['minimum'],config['maximum'])) for percent in (0,100)) for d in DAYS)):
+                      'minimum':user_input.get('minimum',0),'maximum':user_input.get('maximum',1440),
+                      'confirm_minutes':user_input.get('confirm_minutes',False)}
+            try:
+                if set(user_input)=={'enabled'} and user_input['enabled'] is False:
+                    config = {'enabled':False}
+                profile['screen_time'] = configured_screen(profile,config,self._data['children'],self.hass.states)
+            except ValueError:
                 errors['base'] = 'invalid_screen_time'
+                old = config
             else:
-                profile['screen_time'] = config
                 return self._finish_external()
-            old = config
         schema = {_optional('enabled',old.get('enabled',False)):bool,
-                  _optional('confirm_minutes',False):bool,
+                  _optional('confirm_minutes',old.get('confirm_minutes',confirmed_minutes(old))):bool,
                   _optional('minimum',old.get('minimum',0)):vol.All(vol.Coerce(int),vol.Range(min=0,max=1440)),
                   _optional('maximum',old.get('maximum',1440)):vol.All(vol.Coerce(int),vol.Range(min=0,max=1440))}
         for d in DAYS:

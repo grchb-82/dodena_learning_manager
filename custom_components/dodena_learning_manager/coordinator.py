@@ -18,7 +18,7 @@ from .providers.phase6 import (
 from .providers.screen_time import apply_week as apply_screen_time
 from .planning.fairness import order, record_deferrals
 from .planning.budget import school_day
-from .planning.pedagogy import day_plan, allocate_needs, level_for, LEVEL_HINTS, needs_homework_source, home_fraction
+from .planning.pedagogy import day_plan, allocate_needs, level_for, LEVEL_HINTS, needs_homework_source, home_fraction, SCHOOL_TIME_POLICY
 from .feedback.history import latest_for, workload_factor
 from .planning.preparation import context_for, decide, report, no_session_reason
 from .feedback.manager import FeedbackManager, EVENT
@@ -196,11 +196,12 @@ class LearningManager:
         # On config changes, replan once without resetting ownership or completion history.
         planning_profile = {k:v for k,v in profile.items() if k not in ("notify_exam_reminders","notify_after_school","notify_evening_summary","advanced","signal")}
         planning_profile["advanced"]={k:profile.get("advanced",{}).get(k) for k in ("adaptive_budget","exceptions")}
-        fingerprint = digest("pedagogy-v5-phase6" if phase6_binding(profile) else "pedagogy-v4",
+        fingerprint = digest(SCHOOL_TIME_POLICY, "pedagogy-v5-phase6" if phase6_binding(profile) else "pedagogy-v4",
                              json.dumps(planning_profile,sort_keys=True))
         if state.get("config") != fingerprint:
             state.pop("morning",None)
             state.pop("afternoon",None)
+            state.pop("preview",None)
             state["config"] = fingerprint
         first = state.get("morning") != key
         if not first and state.get("afternoon") == key:
@@ -311,7 +312,8 @@ class LearningManager:
         sync.state.update(budget_day=iso, budget=budget, ceiling=ceiling, long_day=long,
                           budget_timetable=profile["timetable"], budget_profile=digest(json.dumps(profile,sort_keys=True)),
                           school_minutes=day.school_minutes,
-                          timetable_fallback=day.timetable_fallback, rest_day=day.rest)
+                          timetable_fallback=day.timetable_fallback, rest_day=day.rest,
+                          budget_school_time_policy=SCHOOL_TIME_POLICY)
         effort = sync.state["effort"]
         sync.state["homework_estimated_home"] = (homework.minutes*home_fraction(profile)+99)//100
         # Keep retained unresolved tasks reserved even when due in the future:
@@ -525,14 +527,30 @@ class LearningManager:
                                    count=allow_new and not relief and not uncertain and bool(confirmed_assignments))
         for row in preparations:
             row["deferred_days"] = history[row["exam_key"]]
-        # Seven-day outlook is a non-binding forecast, at most once per day.
-        if sync.state.get('preview',{}).get('date')!=iso:
+        # Keep future forecasts read-only. Retry an unavailable/estimated
+        # outlook at the next ordinary plan, not on every feedback poll.
+        previous_preview = sync.state.get('preview',{})
+        refresh_preview = (previous_preview.get('date')!=iso
+                           or previous_preview.get('school_time_policy')!=SCHOOL_TIME_POLICY
+                           or (allow_new and previous_preview.get('status')!='available'))
+        if refresh_preview:
             try:
                 future_lessons=await self.api.calendar(profile['timetable'],today,tz,7)
-                sync.state['preview']=build_preview(profile,sync.state,today,tz,future_lessons,exams)
+                forecast=build_preview(profile,sync.state,today,tz,future_lessons,exams)
+                forecast['days'][0]=build_preview(profile,sync.state,today,tz,lessons,exams,days=1)['days'][0]
+                sync.state['preview']=forecast
             except Exception:
-                sync.state['preview']={'date':iso,'status':'unavailable','days':[]}
-        elif phase6_binding(profile) and sync.state['preview'].get('days'):
+                # A failed outlook read is not an empty, confirmed timetable.
+                # Forecast with explicitly estimated future days; the actual
+                # current-day plan was made from a verified calendar response.
+                try:
+                    estimated=build_preview(profile,sync.state,today,tz,None,exams)
+                    estimated['status']='estimated'
+                    estimated['days'][0]=build_preview(profile,sync.state,today,tz,lessons,exams,days=1)['days'][0]
+                    sync.state['preview']=estimated
+                except Exception:
+                    sync.state['preview']={'date':iso,'status':'unavailable','days':[],'school_time_policy':SCHOOL_TIME_POLICY}
+        elif sync.state['preview'].get('days'):
             try:
                 sync.state['preview']['days'][0] = build_preview(
                     profile,sync.state,today,tz,lessons,exams,days=1)['days'][0]
