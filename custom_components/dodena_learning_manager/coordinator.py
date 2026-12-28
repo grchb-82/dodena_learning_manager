@@ -153,13 +153,13 @@ class LearningManager:
                 except Exception as exc:
                     _LOGGER.warning("Evening summary interrupted (%s)",type(exc).__name__)
 
-    async def refresh_obligations(self,profile,now):
+    async def refresh_obligations(self,profile,now,*,force=False):
         state=self.store.child(profile)
         data=fulfillment_data(state,now.date())
         last=data.get('last_poll',0)
         # A fresh read before Monday's limit calculation, and bounded polling
         # throughout the day to observe actual homework completion.
-        if not last or now.timestamp()-last>=1800 or now.date().isoformat()!=data.get('poll_day'):
+        if force or not last or now.timestamp()-last>=1800 or now.date().isoformat()!=data.get('poll_day'):
             try:
                 items=await self.api.todos(profile['todo'],True)
                 sync=TaskSync(self.api,self.store,self.entry.entry_id,profile)

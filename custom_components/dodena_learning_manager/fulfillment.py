@@ -6,7 +6,7 @@ import json
 from .models import day, digest, text
 from .planning.budget import estimate
 from .providers.homework_copy import marker_lines
-from .providers.phase6 import binding, current_state
+from .providers.phase6 import binding, current_state, selected_week
 
 WEIGHTS = {'learning': 35, 'homework': 30, 'phase6': 25, 'grades': 10}
 DEFAULTS = {'mode': 'phase6', 'weights': WEIGHTS, 'samples': 2,
@@ -383,27 +383,72 @@ def homework_issue_messages(data, missing, scope):
     return ['Hausaufgaben: '+labels[reason]+'.' for reason in sorted(reasons & labels.keys())]
 
 
+def previous_days(today):
+    start=today-timedelta(days=today.weekday()+7)
+    return [(start+timedelta(days=i)).isoformat() for i in range(7)]
+
+
+def validated_review(week_start, excluded_days, today):
+    """The manual correction is strictly scoped to the current previous week."""
+    days=previous_days(today)
+    if (week_start!=days[0] or not isinstance(excluded_days,list) or len(excluded_days)>7
+            or any(not isinstance(d,str) or d not in days for d in excluded_days)
+            or len(set(excluded_days))!=len(excluded_days)):
+        raise ValueError('Invalid previous-week exclusion')
+    return {'week_start':days[0], 'week_end':days[-1], 'excluded_days':sorted(excluded_days)}
+
+
+def review_for(state,today):
+    review=state.get('weekly_review',{})
+    if review.get('week_start')!=previous_days(today)[0]:
+        return {}
+    try:
+        validated_review(review['week_start'],review['excluded_days'],today)
+    except (KeyError,ValueError,TypeError):
+        return {}
+    return review
+
+
+def required_days(profile,state,today):
+    excluded=set(review_for(state,today).get('excluded_days',[]))
+    return [d for d in previous_days(today) if d not in excluded and not excused(profile,d)]
+
+
+def phase6_week(profile,state,today):
+    info=current_state(profile,state,today)
+    if not review_for(state,today):
+        return info.get('weekly')
+    required=required_days(profile,state,today)
+    result=selected_week(info,today,required) if binding(profile) else None
+    # In the phase6-only model a deliberately excluded whole week, or a
+    # verified zero-target remainder, has no unmet phase6 obligation.
+    if result is not None:
+        result={**result,'excluded_days':[d for d in previous_days(today) if d not in required]}
+        if not result['target_cards']:
+            result['percent']=100.0
+    return result
+
+
 def weekly(profile,state,today):
     """Calculate the previous week only from sufficiently complete evidence."""
-    start=today-timedelta(days=today.weekday()+7)
-    end=start+timedelta(days=6)
-    days=[(start+timedelta(days=i)).isoformat() for i in range(7)]
+    days=previous_days(today)
     data=state.get('fulfillment',{})
     cfg=options(profile)
     weights=cfg['weights']
     scope=source_key(profile)
-    required=[d for d in days if not excused(profile,d)]
+    required=required_days(profile,state,today)
+    excluded=[d for d in days if d not in required]
     rows={k:r for k,r in data.get('rows',{}).items()
           if r['source']==scope and r['due'] in required}
     coverage=data.get('coverage',{})
     components={}
     blockers=[]
-    history_ok=bool(data.get('started')) and data['started']<=days[0]
+    history_ok=bool(data.get('started')) and (not required or data['started']<=required[0])
     poll_ok=bool(data.get('poll_ok')) and data.get('poll_day')==today.isoformat()
     if not data.get('started'):
         blockers.append('Erfassungsbeginn der Aufgabennachweise fehlt.')
-    elif data['started']>days[0]:
-        blockers.append('Erfassung erst ab '+data['started']+' (Wochenbeginn: '+days[0]+').')
+    elif not history_ok:
+        blockers.append('Erfassung erst ab '+data['started']+' (Wochenbeginn: '+required[0]+').')
     if not poll_ok:
         blockers.append('Keine erfolgreiche aktuelle Abfrage der Aufgabennachweise.')
     for category,kind,label in [('learning','plan','Prüfungsvorbereitung'),
@@ -424,18 +469,17 @@ def weekly(profile,state,today):
             if w and components[category]['status']=='unknown':
                 blockers.append(label+': mindestens ein Aufgabennachweis ist unklar.')
     phase=current_state(profile,state,today)
-    phase_week=phase.get('weekly')
-    if not binding(profile) or not required or (phase.get('status')=='available' and phase.get('weekly_empty') is True):
+    phase_week=selected_week(phase,today,required) if binding(profile) else None
+    if not binding(profile) or not required or (phase_week is not None and not phase_week.get('target_cards')):
         components['phase6']=component('excluded',None,weights['phase6'])
-    elif (phase.get('status')=='available' and phase_week and phase_week.get('week_start')==days[0]
-          and phase_week.get('week_end')==days[-1] and type(phase_week.get('percent')) in (int,float)
-          and 0<=phase_week['percent']<=100 and len(required)==7):
+    elif phase_week is not None:
         components['phase6']=component('known',phase_week['percent'],weights['phase6'])
     else:
-        # An aggregate weekly ratio cannot safely remove an excused day.
         components['phase6']=component('unknown',None,weights['phase6'])
         if weights['phase6']:
             blockers.append('phase6: kein vollständiger Vorwochenwert für die zu berücksichtigenden Tage.')
+            if excluded:
+                blockers.append('phase6: Tageswerte fehlen oder stimmen nicht mit der Wochenquote überein.')
     grades={k:r for k,r in data.get('grades',{}).items() if r.get('due') in required and r['status'] not in ('waiting','excluded')}
     if any(r['status']=='reported' for r in grades.values()):
         components['grades']=component('unknown',None,weights['grades'])
@@ -458,7 +502,8 @@ def weekly(profile,state,today):
               'rows':rows,'coverage':{d:coverage.get(d,{}) for d in required},
               'grades':{k:{f:v for f,v in r.items() if not f.startswith('last_')} for k,r in grades.items()},
               'checks':{k:{f:v for f,v in c.items() if f!='notified'} for k,c in data.get('checks',{}).items() if k in rows},
-              'phase6':phase_week,'phase6_binding':phase.get('binding'),'phase6_empty':phase.get('weekly_empty'),'complete':complete}
-    return {'week_start':start.isoformat(),'week_end':end.isoformat(),'components':components,
-            'complete':complete,'percent':percent,'blockers':blockers,
+              'phase6':phase_week,'phase6_binding':phase.get('binding'),'phase6_empty':phase.get('weekly_empty'),
+              'excluded_days':excluded,'complete':complete}
+    return {'week_start':days[0],'week_end':days[-1],'components':components,
+            'complete':complete,'percent':percent,'blockers':blockers,'excluded_days':excluded,
             'token':digest(json.dumps(evidence,sort_keys=True))}

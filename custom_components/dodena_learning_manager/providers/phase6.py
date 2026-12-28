@@ -116,6 +116,67 @@ def verified_empty_week(snapshot, learner, today):
             and (week.get('percent') is None or (type(week['percent']) in (int,float) and week['percent']==0)))
 
 
+def verified_week_days(rows, week, empty, today):
+    """Accept daily totals only when they reconcile with the verified aggregate.
+
+    Include zero-practice days, which are deliberately not journal entries.
+    The validated counts are nonnegative; an omitted zero-count collection/day
+    cannot change the denominator when both totals reconcile exactly.
+    """
+    if not week and not empty:
+        return {}
+    start = today - timedelta(days=today.weekday()+7)
+    days = {(start+timedelta(days=i)).isoformat(): {'target_cards':0,'credited_cards':0}
+            for i in range(7)}
+    for rows_by_date in rows:
+        for when, row in rows_by_date.items():
+            totals = days.get(when.isoformat())
+            if totals is not None:
+                for key in totals:
+                    totals[key] += row[key]
+    if any(sum(row[key] for row in days.values()) != (week or {}).get(key,0)
+           for key in ('target_cards','credited_cards')):
+        return {}
+    return days
+
+
+def selected_week(info, today, required):
+    """Calculate a subset only from validated per-day target and credit totals."""
+    start = today-timedelta(days=today.weekday()+7)
+    days = [(start+timedelta(days=i)).isoformat() for i in range(7)]
+    if not set(required) <= set(days):
+        return None
+    if not required:
+        return {'week_start':days[0],'week_end':days[-1],
+                'target_cards':0,'credited_cards':0,'percent':None}
+    if info.get('status')!='available' or info.get('date')!=today.isoformat():
+        return None
+    week = info.get('weekly')
+    if info.get('weekly_empty') is True:
+        return {'week_start':days[0],'week_end':days[-1],
+                'target_cards':0,'credited_cards':0,'percent':None}
+    if (not week or week.get('week_start')!=days[0] or week.get('week_end')!=days[-1]
+            or type(week.get('percent')) not in (int,float) or not 0<=week['percent']<=100):
+        return None
+    if len(required)==7:
+        return week
+    daily = info.get('weekly_days',{})
+    if set(daily)!=set(days):
+        return None
+    try:
+        for row in daily.values():
+            number(row['credited_cards'],number(row['target_cards'],100_000_000))
+        if any(sum(row[key] for row in daily.values())!=week[key]
+               for key in ('target_cards','credited_cards')):
+            return None
+        target = sum(daily[d]['target_cards'] for d in required)
+        credited = sum(daily[d]['credited_cards'] for d in required)
+    except (ValueError,TypeError,KeyError):
+        return None
+    return {'week_start':days[0],'week_end':days[-1],'target_cards':target,
+            'credited_cards':credited,'percent':round(100*credited/target,1) if target else None}
+
+
 def import_snapshot(profile, state, snapshot, today):
     """Validate all selected rows before committing a detached, cumulative import."""
     config = binding(profile)
@@ -129,6 +190,7 @@ def import_snapshot(profile, state, snapshot, today):
     journal = data_for(state)
     cutoff = today-timedelta(days=journal.get('retention_days',RETENTION_DAYS))
     updates, recommendations, seen = {}, [], set()
+    activity_by_book = []
     covered_today = 0
     try:
         books = learner['collections']
@@ -149,6 +211,7 @@ def import_snapshot(profile, state, snapshot, today):
                 if when in rows and row != rows[when]:
                     raise ValueError('Conflicting phase6 day')
                 rows[when] = row
+            activity_by_book.append(rows)
             for when,row in rows.items():
                 if when < cutoff:
                     continue
@@ -210,12 +273,14 @@ def import_snapshot(profile, state, snapshot, today):
                 refreshed.append({**row,'cards':cards,'estimated_seconds':cards*book['seconds_per_card'],
                                   'credit_watermark':max(credit,watermark)})
     plan = refreshed
+    week = weekly_result(snapshot,learner,today) if books else None
+    empty = bool(books) and verified_empty_week(snapshot,learner,today)
     return {'status':'available','date':today.isoformat(),'observed_at':snapshot.get('observed_at'),
             'binding':identity(config),
             'today_coverage_complete':bool(books) and covered_today == len(books),
             'recommendations_complete':bool(books) and len(recommendations) == len(books),
-            'weekly':weekly_result(snapshot,learner,today) if books else None,
-            'weekly_empty':bool(books) and verified_empty_week(snapshot,learner,today),
+            'weekly':week, 'weekly_empty':empty,
+            'weekly_days':verified_week_days(activity_by_book,week,empty,today),
             'recommendations':recommendations,'plan':plan,'initial_plan_pending':initial_pending}
 
 

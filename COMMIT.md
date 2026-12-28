@@ -1,10 +1,10 @@
 # Commit title
 
-fix: distinguish school holidays from missing fulfillment evidence (v0.2.7)
+feat: add previous-week exclusions and explicit screen-time recalculation (v0.2.8)
 
 # Commit message
 
-- Record verified task-free days and exclude closed undated school homework without awarding unproven completion credit.
-- Treat school holidays as school-free days while preserving phase6 and actual learning obligations.
-- Explain missing weekly coverage and blocked transfers, and record the calculation model and timestamp of new transfers.
-- Preserve historical evidence and previously attempted Family Link limits.
+- Add per-learner previous-week date exclusions and an administrator-only recalculation and transfer action.
+- Recalculate weighted fulfillment and phase6 from the remaining verified daily evidence.
+- Allow explicit replacement of confirmed Family Link limits while preserving earlier receipts and preventing competing unconfirmed writes.
+- Show selected dates, manual transfer status and actual confirmation in the sidebar and weekly report.

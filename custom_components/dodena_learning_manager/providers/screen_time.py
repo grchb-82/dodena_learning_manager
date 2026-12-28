@@ -1,4 +1,5 @@
 """Opt-in automatic weekly application of learning fulfillment to Family Link."""
+from copy import deepcopy
 from datetime import time, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import re
@@ -120,11 +121,12 @@ def requested_limits(config, percent):
             for d in DAYS}
 
 
-def receipt_conflict(receipt, mode, percent, requested):
+def receipt_conflict(receipt, mode, percent, requested, excluded_days=()):
     """Once a day was attempted, do not mix calculation models or settings."""
     return bool(receipt.get('days') and (
         receipt.get('mode')!=mode or receipt.get('percent')!=percent
-        or receipt.get('requested')!=requested))
+        or receipt.get('requested')!=requested
+        or receipt.get('excluded_days',[])!=list(excluded_days)))
 
 
 def unavailable_days(states, requested, receipt):
@@ -149,9 +151,8 @@ def transfer_blockers(manager, profile, week, receipt):
         requested=requested_limits(config,week['percent'])
     except (ValueError,TypeError,InvalidOperation):
         return ['Family Link: ungültiger Wochenwert.']
-    if receipt_conflict(receipt,mode,week['percent'],requested):
-        # Even a legacy receipt must remain final; its model was not recorded.
-        return ['Für diese Woche existiert bereits eine Übertragung mit anderer oder nicht dokumentierter Berechnungsgrundlage. Keine erneute Änderung.']
+    if receipt_conflict(receipt,mode,week['percent'],requested,week.get('excluded_days',[])):
+        return ['Für diese Woche existiert bereits eine Übertragung mit anderer oder nicht dokumentierter Berechnungsgrundlage. Keine erneute automatische Änderung.']
     missing=unavailable_days(manager.hass.states,requested,receipt)
     if missing:
         labels=dict(zip(DAYS,('Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag')))
@@ -159,89 +160,147 @@ def transfer_blockers(manager, profile, week, receipt):
     return []
 
 
-async def apply_week(manager, profile, now, *, allow_write=True):
-    """Write at most once per target/week; verify a complete, fresh source first.
+def transfer_result(status, receipt=None, blockers=()):
+    days=(receipt or {}).get('days',{})
+    return {'status':status,'confirmed':sum(r['status']=='confirmed' for r in days.values()),
+            'blockers':list(blockers)}
 
-    If the service accepts a write but HA has not yet confirmed it, retain the
-    attempt and observe on later ticks. Never overwrite an unknown/manual value.
-    """
-    config = profile.get('screen_time',{})
-    if not valid_config(config):
-        return
-    from ..fulfillment import options, weekly
-    mode=options(profile)["mode"]
-    combined=mode=="combined"
-    if (not combined and not profile.get("phase6")) or shared_targets(manager.config["children"],profile):
-        return
-    state = manager.store.child(profile)
-    # After Monday, only observe an outstanding week's confirmed remote values.
-    # No new remote write is ever initiated outside the Monday window.
-    previous_start = now.date()-timedelta(days=now.weekday()+7)
-    saved = state.get('screen_time',{})
-    if saved.get('week_start') == previous_start.isoformat():
-        changed = False
-        for d,row in saved.get('days',{}).items():
-            if (row.get('status') != 'confirmed' and config['targets'].get(d) == row.get('target')
-                    and equals(manager.hass.states.get(row['target']),row['minutes'])):
-                row['status'] = 'confirmed'
-                changed = True
-        if changed:
-            await manager.store.save()
-    if not allow_write or now.weekday() != 0 or now.time() < time(5):
-        return
-    phase6 = current_state(profile,state,now.date())
-    week = phase6.get('weekly')
-    start = now.date()-timedelta(days=7)
-    end = now.date()-timedelta(days=1)
-    if combined:
-        week=weekly(profile,state,now.date())
-        if not week['complete']:
-            return
-    elif phase6.get('status')!='available' or phase6.get('date')!=now.date().isoformat():
-        return
-    if not week or week.get('week_start')!=start.isoformat() or week.get('week_end')!=end.isoformat():
-        return
+
+async def observe_receipt(manager, config, receipt):
+    changed=False
+    for d,row in receipt.get('days',{}).items():
+        if (row.get('status')!='confirmed' and config['targets'].get(d)==row.get('target')
+                and equals(manager.hass.states.get(row['target']),row['minutes'])):
+            row['status']='confirmed'
+            changed=True
+    if changed:
+        await manager.store.save()
+
+
+def new_receipt(week, mode, requested, now, manual):
+    receipt={'week_start':week['week_start'],'week_end':week['week_end'],'percent':week['percent'],
+             'mode':mode,'recorded_at':now.isoformat(),'requested':requested,'days':{}}
+    if week.get('excluded_days'):
+        receipt['excluded_days']=list(week['excluded_days'])
+    if manual:
+        receipt['manual']=True
+    return receipt
+
+
+async def replace_manual_receipt(manager,state,prior,receipt):
+    """Persist the new intent and preserve the old receipt before any remote write."""
+    old_history=state.get('screen_time_revisions')
+    history=list(old_history or [])
+    if prior.get('days'):
+        history.append(deepcopy(prior))
+    state['screen_time_revisions']=history[-32:]
+    original=state.get('screen_time')
+    state['screen_time']=receipt
     try:
-        requested = requested_limits(config,week['percent'])
-    except (ValueError,TypeError,InvalidOperation):
-        return
-    receipt = state.get('screen_time',{})
-    if receipt.get('week_start') != start.isoformat() or not receipt.get('days'):
-        receipt = {'week_start':start.isoformat(),'week_end':end.isoformat(),'percent':week['percent'],
-                   'mode':mode,'recorded_at':now.isoformat(),'requested':requested,'days':{}}
-    # Freeze the original week's settings and model after the first attempt.
-    # An unlabelled legacy receipt may be observed, but never extended blindly.
-    if receipt_conflict(receipt,mode,week['percent'],requested):
-        return
-    if unavailable_days(manager.hass.states,requested,receipt):
-        return
+        await manager.store.save()
+    except Exception:
+        if original is None:
+            state.pop('screen_time',None)
+        else:
+            state['screen_time']=original
+        if old_history is None:
+            state.pop('screen_time_revisions',None)
+        else:
+            state['screen_time_revisions']=old_history
+        raise
+
+
+async def write_days(manager,state,receipt,requested):
     for d in DAYS:
-        target, value = requested[d]['target'],requested[d]['minutes']
+        target,value=requested[d]['target'],requested[d]['minutes']
         if d in receipt['days']:
-            row = receipt['days'][d]
-            if row['status'] != 'confirmed' and equals(manager.hass.states.get(target),value):
-                row['status'] = 'confirmed'
+            row=receipt['days'][d]
+            if row['status']!='confirmed' and equals(manager.hass.states.get(target),value):
+                row['status']='confirmed'
                 await manager.store.save()
             continue
         # All seven targets were validated before the first write. Revalidate
-        # the individual target immediately before writing.
-        actual = manager.hass.states.get(target)
+        # each target immediately before writing.
+        actual=manager.hass.states.get(target)
         if not number_target(actual,value):
             break
-        row = {'target':target,'minutes':value,'status':'confirmed' if equals(actual,value) else 'attempted'}
-        receipt['days'][d] = row
-        state['screen_time'] = receipt
+        row={'target':target,'minutes':value,'status':'confirmed' if equals(actual,value) else 'attempted'}
+        receipt['days'][d]=row
+        state['screen_time']=receipt
         try:
             await manager.store.save()
         except Exception:
             receipt['days'].pop(d,None)
             raise
-        if row['status'] == 'confirmed':
+        if row['status']=='confirmed':
             continue
         try:
             await manager.api.call('number','set_value',{'value':value},target)
         except Exception:
-            row['status'] = 'unconfirmed'
+            row['status']='unconfirmed'
         else:
-            row['status'] = 'confirmed' if equals(manager.hass.states.get(target),value) else 'unconfirmed'
+            row['status']='confirmed' if equals(manager.hass.states.get(target),value) else 'unconfirmed'
         await manager.store.save()
+
+
+async def apply_week(manager, profile, now, *, allow_write=True, manual=False):
+    """Automatic Monday transfer or explicit administrator-triggered correction.
+
+    Automatic attempts are immutable. A deliberate manual correction may
+    replace a fully observed receipt; ambiguous remote writes are never
+    blindly repeated. The caller must hold the manager lock.
+    """
+    from ..fulfillment import options, weekly, phase6_week, review_for, previous_days
+    config=profile.get('screen_time',{})
+    state=manager.store.child(profile)
+    prior=weekly_receipt(state,now.date())
+    if not valid_config(config):
+        return transfer_result('blocked',prior,['Family Link: Übertragung nicht aktiv oder Ziele ungültig.'])
+    mode=options(profile)['mode']
+    combined=mode=='combined'
+    if (not combined and not profile.get('phase6')) or shared_targets(manager.config['children'],profile):
+        return transfer_result('blocked',prior,['Family Link: fehlende phase6-Zuordnung oder gemeinsam verwendete Ziele.'])
+    await observe_receipt(manager,config,prior)
+    review=review_for(state,now.date())
+    if not allow_write:
+        return transfer_result('blocked',prior,['Aktuelle Quelldaten konnten nicht vollständig gelesen werden.'])
+    if not manual and (now.weekday()!=0 or now.time()<time(5) or review):
+        return
+    if manual and not review:
+        return transfer_result('blocked',prior,['Keine gültige manuelle Vorwochenauswahl vorhanden.'])
+    phase6=current_state(profile,state,now.date())
+    week=weekly(profile,state,now.date()) if combined else phase6_week(profile,state,now.date())
+    if combined and not week['complete']:
+        return transfer_result('blocked',prior,week['blockers'])
+    if not combined and not manual and (phase6.get('status')!='available' or phase6.get('date')!=now.date().isoformat()):
+        return
+    days=previous_days(now.date())
+    if (not week or week.get('week_start')!=days[0] or week.get('week_end')!=days[-1]
+            or week.get('percent') is None):
+        return transfer_result('blocked',prior,['phase6: kein verifizierter Wert für die ausgewählten Tage.'])
+    try:
+        requested=requested_limits(config,week['percent'])
+    except (ValueError,TypeError,InvalidOperation):
+        return transfer_result('blocked',prior,['Family Link: ungültiger Wochenwert.'])
+    same_basis=not receipt_conflict(prior,mode,week['percent'],requested,week.get('excluded_days',[]))
+    receipt=prior
+    if manual:
+        if any(r['status']!='confirmed' for r in prior.get('days',{}).values()):
+            # A prior ambiguous external call may still take effect. Wait for
+            # readback rather than issuing a competing write.
+            return transfer_result('blocked',prior,['Frühere Übertragung ist noch nicht bestätigt. Bitte Family-Link-Status prüfen.'])
+        if (prior.get('manual') and same_basis and len(prior.get('days',{}))==7
+                and all(equals(manager.hass.states.get(r['target']),r['minutes']) for r in prior['days'].values())):
+            return transfer_result('applied',prior)
+        receipt=new_receipt(week,mode,requested,now,True)
+    elif not prior.get('days'):
+        receipt=new_receipt(week,mode,requested,now,False)
+    elif not same_basis:
+        return transfer_result('blocked',prior,['Bereits versuchte Wochenübertragung wird nicht automatisch geändert.'])
+    if unavailable_days(manager.hass.states,requested,receipt):
+        return transfer_result('blocked',prior,['Family Link: eines oder mehrere Tageslimits sind nicht verfügbar oder ungültig.'])
+    if manual:
+        await replace_manual_receipt(manager,state,prior,receipt)
+    await write_days(manager,state,receipt,requested)
+    count=sum(r['status']=='confirmed' for r in receipt['days'].values())
+    return transfer_result('applied' if count==7 else 'partial',receipt)

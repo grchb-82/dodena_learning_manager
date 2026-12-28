@@ -2,11 +2,12 @@
 from copy import deepcopy
 
 from .fulfillment import (validated_options, data_for, parent_review, check_result,
-                          source_key)
+                          source_key, validated_review, options, required_days)
 from .grade_reporting import act as grade_action, synchronize
 from .study_timer import act as timer_action
 from .providers.homework_copy import marker_lines
-from .providers.screen_time import configured_screen
+from .providers.screen_time import configured_screen, apply_week, transfer_result, weekly_receipt
+from .providers.phase6 import binding, refresh as refresh_phase6
 from .planning.pedagogy import SCHOOL_TYPES, LEVELS, REST_DAYS, STRATEGIES, parse_levels
 from .notifications import validated as validated_notifications
 from .providers.signal import (validated_child, validated_parents, validate_unique,
@@ -16,7 +17,7 @@ LEARNER_ACTIONS=('complete_task','timer_start','timer_pause','timer_resume','tim
                  'complete_homework','report_grade')
 PARENT_ACTIONS=('grade_waiting','grade_returned','grade_excluded','confirm_grade','parent_review','check_result',
                 'save_settings','save_screen','save_notifications',
-                'save_signal','save_signal_parents','test_signal')
+                'save_signal','save_signal_parents','test_signal','recalculate_week')
 ACTIONS=LEARNER_ACTIONS+PARENT_ACTIONS
 
 
@@ -135,9 +136,40 @@ async def test_signal(manager,profile,data,now):
         raise ValueError('Signal service did not confirm every test message')
     return {'accepted':accepted}
 
+async def recalculate_week(manager,profile,data,now):
+    """Save this week's explicit exclusions and refresh the calculation sources."""
+    require_fields(data,('week_start','excluded_days'),('week_start','excluded_days'))
+    review=validated_review(data['week_start'],data['excluded_days'],now.date())
+    review['updated_at']=now.isoformat()
+    state=manager.store.child(profile)
+    previous=state.get('weekly_review')
+    state['weekly_review']=review
+    try:
+        await manager.store.save()
+    except Exception:
+        if previous is None:
+            state.pop('weekly_review',None)
+        else:
+            state['weekly_review']=previous
+        raise
+    cfg=options(profile)
+    try:
+        if cfg['mode']=='combined':
+            await manager.refresh_obligations(profile,now,force=True)
+        if binding(profile) and required_days(profile,state,now.date()) and (
+                cfg['mode']=='phase6' or cfg['weights']['phase6']):
+            await refresh_phase6(manager,profile,now)
+    except Exception:
+        return transfer_result('blocked',weekly_receipt(state,now.date()),
+                               ['Aktuelle Quelldaten konnten nicht vollständig gelesen werden.'])
+    return await apply_week(manager,profile,now,manual=True)
+
+
 async def execute(manager,profile,user,action,data,now):
     if action not in ACTIONS or (not user.is_admin and action not in LEARNER_ACTIONS):
         raise PermissionError('Parent only')
+    if action=='recalculate_week':
+        return await recalculate_week(manager,profile,data,now)
     if action=='save_settings':
         save_settings(manager,profile,data)
         return {}

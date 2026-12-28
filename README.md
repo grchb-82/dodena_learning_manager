@@ -399,10 +399,12 @@ unavailable targets, incompatible units/steps, or shared targets prevent new
 writes. An attempted value is stored before calling `number.set_value`; the
 same target is not blindly overwritten after an ambiguous response. Each new
 receipt records the calculation model and timestamp of the first attempt.
-Previously attempted values are not extended after a model change, nor when
-a legacy receipt has no recorded model. Confirmation may be observed later. Seven distinct remote calls cannot be atomic; inspect
+Previously attempted values are not extended automatically after a model
+change, nor when a legacy receipt has no recorded model. Confirmation may be
+observed later. An administrator can explicitly recalculate and replace
+confirmed limits for the current previous week as described below. Seven distinct remote calls cannot be atomic; inspect
 the sidebar for individual confirmation status. A missed Monday does not
-cause a later surprise adjustment. No phase6 data is sent to Family Link;
+cause a later automatic adjustment. No phase6 data is sent to Family Link;
 only the calculated minute value is written.
 
 The visible integration name is DODENA MATHEMARCH. Keep the existing technical
@@ -440,7 +442,8 @@ reasons blocking transfer. Pending optional parent
 samples alone do not block the calculation; explicit parent reviews still
 affect the evidence. On Monday from 05:00 local time, the weekly result is
 transferred automatically if the required data and targets are valid.
-The integration does not make a new weekly adjustment outside Monday.
+The integration does not make a new automatic weekly adjustment outside Monday.
+An administrator may explicitly correct the previous week on another day.
 Only free screen-time number entities explicitly selected by the administrator
 are changed. Prior to activation, configure and verify the seven targets.
 The existing phase6-only model is the default.
@@ -486,6 +489,39 @@ Data sources, user mappings and notification destinations remain configurable
 in the native integration options; the sidebar exposes the learning, grade,
 notification and screen-time policy settings.
 
+
+### Correct the previous week's screen time
+
+In the **Screen time** sidebar, administrators can select one or more previous
+Monday–Sunday dates to exclude for the selected learner, then select
+**Recalculate and transfer**. Use this for a blocked day, travel, a vacation,
+or another deliberate exemption. The selection applies only to that
+previous-week period and the selected learner, not to the current or future
+learning plan. Remove the selections and execute the action again to restore
+the ordinary calculation. The action refreshes the applicable source data and
+recalculates the existing combined or phase6-only model. On the included days,
+all normal evidence requirements apply.
+
+The calculation excludes preparation, homework and grade obligations due on
+the selected dates. For phase6, it subtracts the target and credited cards
+from the selected dates from the verified weekly totals and computes the
+ratio from the remaining counts. Daily counts must reconcile with the source
+aggregate; unavailable or inconsistent daily counts do not permit a partial
+phase6 calculation. A deliberately excluded full week has no unmet
+obligations and can use the configured full base limits when the applicable
+source checks permit it. The original task, grade and learning records are
+not marked complete or deleted.
+
+The explicit action can run on any day of the current week, including after
+the scheduled Monday transfer. Automatic transfer must be enabled and all
+seven Family Link minute targets must be correctly configured. It can replace
+a previously confirmed receipt; the earlier receipt is preserved in the
+bounded local revision history. If an earlier remote write remains
+unconfirmed, a new competing write is blocked until readback establishes
+the previous value. The sidebar shows the selected dates, calculation
+blockers, actual receipt and confirmation count. Once an explicit correction
+is requested, further writes for that previous week require another explicit
+action; automatic Monday transfer resumes normally for the following week.
 
 ### Homework deadline reconciliation
 

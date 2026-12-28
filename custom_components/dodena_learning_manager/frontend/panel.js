@@ -340,6 +340,14 @@ class MathemarchPanel extends HTMLElement {
       });
       if(generation!==this.generation||!this.isConnected)return;
       if(action==='log_study')this.pendingLog=null;
+      if(action==='recalculate_week'){
+        const detail=(result.blockers||[]).join(' ');
+        this.notice=result.status==='applied'
+          ?'Neu berechnet: 7 von 7 Tageslimits bestätigt.'
+          :result.status==='partial'
+            ?`Neuberechnung: ${result.confirmed} von 7 Tageslimits bestätigt. Bitte Status prüfen.`
+            :`Tagesauswahl gespeichert. Keine neue Übertragung. ${detail}`;
+      }
       if(action==='test_signal')this.notice=`Signal-Test: ${result.accepted} durch den Dienst angenommen.`;
       if(saving){
         this.committedSettings.add(action);
@@ -362,7 +370,7 @@ class MathemarchPanel extends HTMLElement {
             this.clearSettingsState();
             this.data=null;
           }
-        }else this.error=action==='test_signal'?'Signal-Test nicht bestätigt. Bitte gespeicherte Empfänger und Dienst prüfen.':'Änderung nicht gespeichert. Bitte Eingaben und Berechtigung prüfen.';
+        }else this.error=action==='recalculate_week'?'Neuberechnung nicht bestätigt. Bitte aktualisieren und den Übertragungsstatus prüfen.':action==='test_signal'?'Signal-Test nicht bestätigt. Bitte gespeicherte Empfänger und Dienst prüfen.':'Änderung nicht gespeichert. Bitte Eingaben und Berechtigung prüfen.';
         this.busy=false;
         this.render();
       }
@@ -741,6 +749,7 @@ class MathemarchPanel extends HTMLElement {
     add(c,el('div','metric',percent(s.weekly?.percent)),empty(s.enabled?'Übertragung an Family Link aktiv.':'Übertragung deaktiviert.'),
       empty(s.mode==='combined'?'Gesamterfüllung – automatische Berechnung und Übertragung.':'Berechnung aus phase6.'));
     if(s.weekly)add(c,el('div','muted',`${s.weekly.week_start} – ${s.weekly.week_end}`),bar(s.weekly.percent));
+    if(s.excluded_days?.length)c.append(line('Von der Bewertung ausgeschlossen',s.excluded_days.join(', ')));
     if(s.weekly?.percent==null)c.append(empty('Kein vollständiger Wochenfortschritt verfügbar. Ohne vollständige Daten werden keine neuen Limits übertragen.'));
     for(const reason of s.blockers||[])c.append(empty(reason));
     const receipts=s.receipt?.days||{};
@@ -750,6 +759,8 @@ class MathemarchPanel extends HTMLElement {
       const model=s.receipt.mode==='combined'?'Gesamterfüllung':s.receipt.mode==='phase6'?'Nur phase6':'Nicht dokumentiert (ältere Übertragung)';
       c.append(line('Modell der Übertragung',model));
       if(s.receipt.recorded_at)c.append(line('Erster Übertragungsversuch',s.receipt.recorded_at));
+      if(s.receipt.manual)c.append(line('Übertragungsart','Manuelle Neuberechnung'));
+      if(s.receipt.excluded_days?.length)c.append(line('Bei der Übertragung ausgeschlossen',s.receipt.excluded_days.join(', ')));
     }else if(s.enabled){
       c.append(empty('Automatische Übertragung montags ab 05:00 Uhr bei vollständigen Daten und gültigen Zielen.'));
     }
@@ -773,6 +784,29 @@ class MathemarchPanel extends HTMLElement {
       c.append(add(el('div','tablewrap'),table));
     }
     add(root,c,overview);
+    if(d.admin&&s.review)this.weekReview(root,s);
+  }
+  weekReview(root,s){
+    const review=s.review;
+    const c=card('Vorwoche korrigieren');
+    c.append(empty('Tage auswählen, die für dieses Kind nicht gewertet werden sollen. Die Korrektur gilt nur für die angezeigte Vorwoche und alle Lernkategorien. Die Lerndaten bleiben erhalten.'));
+    const controls=el('div','controls');
+    const fields=review.days.map((date,index)=>{
+      const field=toggle(review.excluded_days.includes(date));
+      field.disabled=this.busy;
+      const title=Object.values(WEEKDAYS)[index]+' · '+date.split('-').reverse().join('.');
+      controls.append(label(title,field));
+      return [date,field];
+    });
+    c.append(controls);
+    if(review.manual)c.append(empty('Die manuelle Auswahl ist gespeichert. Änderungen werden erst durch erneutes Auslösen übernommen.'));
+    c.append(empty('Neuberechnung und Übertragung ersetzen bereits bestätigte Wochenlimits. Fehlende Nachweise der verbleibenden Tage werden nicht als erledigt gewertet.'));
+    const apply=button('Neu berechnen und übertragen',()=>this.action('recalculate_week',{
+      week_start:review.week_start,excluded_days:fields.filter(([,field])=>field.checked).map(([date])=>date)
+    }),'primary');
+    apply.disabled=this.busy;
+    c.append(apply);
+    root.append(c);
   }
   settings(root,d){
     if(!d.admin)return;

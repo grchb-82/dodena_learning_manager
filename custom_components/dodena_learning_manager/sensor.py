@@ -337,11 +337,12 @@ class Phase6Sensor(ChildSensor):
         elif self.key == "fulfillment_weekly":
             report=fulfillment_week(self.profile,state,dt_util.now().date())
             self._attr_native_value=report["percent"]
-            self._attr_extra_state_attributes={k:report[k] for k in ("week_start","week_end","complete","components","blockers")}
+            self._attr_extra_state_attributes={k:report[k] for k in ("week_start","week_end","complete","components","blockers","excluded_days")}
         elif self.key == "screen_time_weekly" and receipt.get("week_start") == (dt_util.now().date()-timedelta(days=dt_util.now().weekday()+7)).isoformat():
             days = receipt.get("days",{})
             if len(days) == 7 and all(r.get("status") == "confirmed" for r in days.values()):
                 self._attr_native_value = sum(r["minutes"] for r in days.values())
             self._attr_extra_state_attributes.update(week_start=receipt.get("week_start"),mode=receipt.get("mode"),
-                                                     recorded_at=receipt.get("recorded_at"),
+                                                     recorded_at=receipt.get("recorded_at"), manual=bool(receipt.get("manual")),
+                                                     excluded_days=receipt.get("excluded_days",[]),
                                                      days={d:{"minutes":r["minutes"],"status":r["status"]} for d,r in days.items()})
