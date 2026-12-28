@@ -1,10 +1,9 @@
 # Commit title
 
-feat: add previous-week exclusions and explicit screen-time recalculation (v0.2.8)
+fix: automatically exclude homework when no relevant assignments exist (v0.2.9)
 
 # Commit message
 
-- Add per-learner previous-week date exclusions and an administrator-only recalculation and transfer action.
-- Recalculate weighted fulfillment and phase6 from the remaining verified daily evidence.
-- Allow explicit replacement of confirmed Family Link limits while preserving earlier receipts and preventing competing unconfirmed writes.
-- Show selected dates, manual transfer status and actual confirmation in the sidebar and weekly report.
+- Treat homework as not applicable when a successful current school-source observation and the recorded evidence show no relevant obligations, even if historical homework polling coverage is missing.
+- Preserve recorded and unresolved obligations, distinguish unavailable sources from empty results, and retain the evidence requirements for the remaining categories.
+- Record the calculation basis without backfilling historical observations or awarding completion credit.

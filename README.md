@@ -427,13 +427,20 @@ In **Settings → Learning budget & fulfillment**, select the combined model to
 use the weighted previous Monday–Sunday result for free screen time. Suggested
 weights: preparation 35%, homework 30%, phase6 25%, grade reporting 10%.
 Adjust to your family's needs (total 100%). Categories without obligations are
-excluded and the remaining weights are normalized. Missing coverage, ambiguous
-or disappeared open tasks and unverified returned grades prevent automatic
-transfer rather than creating a penalty. A full seven-day observation period
-is required. Successful empty school sources establish task-free coverage for
-the observed day; they do not fill earlier gaps. A school-confirmed completed
-homework entry without a verified deadline is excluded without timely credit,
-unless existing deadline evidence or conflicting reviews require clarification.
+excluded and the remaining weights are normalized. A successful current
+homework-source read with no relevant obligations in the evaluation period
+automatically excludes homework, even when individual historical homework
+observations are missing. Previously recorded homework obligations and unclear
+or disputed records remain relevant; an unavailable or invalid source is not
+an empty list. No parent confirmation is required for a task-free category.
+
+Missing required coverage, ambiguous or disappeared open tasks and unverified
+returned grades prevent automatic transfer rather than creating a penalty.
+Successful empty school sources establish task-free coverage for the observed
+day; historical coverage gaps are not backfilled. The observation period for
+other required categories still applies. A school-confirmed completed homework
+entry without a verified deadline is excluded without timely credit, unless
+existing deadline evidence or conflicting reviews require clarification.
 Outstanding undated homework and unresolved ambiguities remain blockers. If
 a normal plan was not confirmed, an evening read of the exam calendar and
 personal list can verify a task-free current day when no exams or unresolved

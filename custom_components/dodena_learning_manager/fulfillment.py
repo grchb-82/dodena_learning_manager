@@ -454,10 +454,24 @@ def weekly(profile,state,today):
     for category,kind,label in [('learning','plan','Prüfungsvorbereitung'),
                                 ('homework','homework','Hausaufgaben')]:
         w=weights[category]
+        category_rows=[r for r in rows.values() if r['category']==category]
         missing=[d for d in required if coverage.get(d,{}).get(kind)!=scope]
         if category=='homework' and profile.get('homework_model')=='school':
             components[category]=component('excluded',None,w)
         elif missing:
+            if (category=='homework' and poll_ok
+                    and coverage.get(today.isoformat(),{}).get('homework')==scope):
+                # A successful, source-scoped read today establishes whether
+                # any homework in the evaluation period remains relevant.
+                # Missing historical polls alone must not create an obligation.
+                # Retain actual known tasks, disputed and undated evidence.
+                current=row_component(category_rows,w)
+                if current['status']=='excluded':
+                    components[category]={**current,'basis':'current_source_no_obligations',
+                                          'observed_on':today.isoformat(),
+                                          'unobserved_days':missing}
+                    # Do not backfill the ledger or award completion credit.
+                    continue
             components[category]=component('unknown',None,w)
             components[category]['missing_days']=missing
             if w:
@@ -465,7 +479,7 @@ def weekly(profile,state,today):
                 if category=='homework':
                     blockers.extend(homework_issue_messages(data,missing,scope))
         else:
-            components[category]=row_component([r for r in rows.values() if r['category']==category],w)
+            components[category]=row_component(category_rows,w)
             if w and components[category]['status']=='unknown':
                 blockers.append(label+': mindestens ein Aufgabennachweis ist unklar.')
     phase=current_state(profile,state,today)
@@ -504,6 +518,9 @@ def weekly(profile,state,today):
               'checks':{k:{f:v for f,v in c.items() if f!='notified'} for k,c in data.get('checks',{}).items() if k in rows},
               'phase6':phase_week,'phase6_binding':phase.get('binding'),'phase6_empty':phase.get('weekly_empty'),
               'excluded_days':excluded,'complete':complete}
+    if components['homework'].get('basis')=='current_source_no_obligations':
+        evidence['homework_no_obligations']={k:components['homework'][k]
+                                             for k in ('basis','observed_on','unobserved_days')}
     return {'week_start':days[0],'week_end':days[-1],'components':components,
             'complete':complete,'percent':percent,'blockers':blockers,'excluded_days':excluded,
             'token':digest(json.dumps(evidence,sort_keys=True))}
