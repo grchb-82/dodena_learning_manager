@@ -64,6 +64,22 @@ def schulmanager_list_date(title):
     return None
 
 
+def reference_filter(reference, today, policy):
+    """Apply the configured age and missing-date filters to a reference date."""
+    if reference is None:
+        return None if policy.include_undated else "ignored_undated"
+    if policy.max_age != "all" and reference < today - timedelta(days=int(policy.max_age)):
+        return "ignored_old"
+    return None
+
+
+def undated_filter(listed, today, policy):
+    """A listing date establishes relevance, never a submission deadline."""
+    if listed is not None and listed > today:
+        return "ignored_future"
+    return reference_filter(listed, today, policy)
+
+
 def assess_homework(provider, source, personal, today, tz, policy, evening=False, inferred=None):
     inferred = inferred or {}
     states = marker_states(personal)
@@ -82,7 +98,6 @@ def assess_homework(provider, source, personal, today, tz, policy, evening=False
     counts = dict(total=len(source), included=0, ignored_old=0, ignored_undated=0,
                   ignored_future=0, completed=0, duplicate=0, empty=0)
     seen = set()
-    cutoff = None if policy.max_age == "all" else today - timedelta(days=int(policy.max_age))
     horizon = today + timedelta(days=0 if evening else 1)
     for row in source:
         if not isinstance(row, dict):
@@ -121,11 +136,9 @@ def assess_homework(provider, source, personal, today, tz, policy, evening=False
         if ((due or derived) and (due or derived) > horizon) or (due is None and listed and listed > today):
             counts["ignored_future"] += 1
             continue
-        if reference is None and not policy.include_undated:
-            counts["ignored_undated"] += 1
-            continue
-        if reference is not None and cutoff is not None and reference < cutoff:
-            counts["ignored_old"] += 1
+        reason = reference_filter(reference, today, policy)
+        if reason:
+            counts[reason] += 1
             continue
         if due is None:
             due = derived

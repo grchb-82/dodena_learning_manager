@@ -441,7 +441,12 @@ day; historical coverage gaps are not backfilled. The observation period for
 other required categories still applies. A school-confirmed completed homework
 entry without a verified deadline is excluded without timely credit, unless
 existing deadline evidence or conflicting reviews require clarification.
-Outstanding undated homework and unresolved ambiguities remain blockers. If
+For undated Schulmanager entries, the listing date and configured homework age
+limit determine relevance on each evaluated day. An older listing outside
+every included day is not an obligation for that week. The internal
+observation date is never treated as its submission deadline. Previously
+verified deadlines, disputed entries, unresolved ambiguities and open
+homework without an identifiable listing date remain protected. If
 a normal plan was not confirmed, an evening read of the exam calendar and
 personal list can verify a task-free current day when no exams or unresolved
 preparation tasks are pending. The sidebar lists the missing dates and specific

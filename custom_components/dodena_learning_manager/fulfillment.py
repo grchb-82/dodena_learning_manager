@@ -5,6 +5,7 @@ from datetime import date, timedelta
 import json
 from .models import day, digest, text
 from .planning.budget import estimate
+from .providers.homework import HomeworkPolicy, schulmanager_list_date, undated_filter
 from .providers.homework_copy import marker_lines
 from .providers.phase6 import binding, current_state, selected_week
 
@@ -109,9 +110,32 @@ def _timestamp(value, today, tz):
         return None
 
 
+def _deadline_uncertain(row):
+    """Never hide previously established deadlines or disputed evidence."""
+    return (row.get('legacy_deadline_unknown') is True
+            or row.get('ambiguous_deadline') is True
+            or row.get('review',{}).get('result') in ('partial','not_done','unclear'))
+
+
+def _listing_date(provider, title):
+    return schulmanager_list_date(title) if provider == 'schulmanager' else None
+
+
+def _weekly_homework_relevant(profile, row, required, policy):
+    if not row.get('undated') or _deadline_uncertain(row):
+        return row['due'] in required
+    listed = _listing_date(profile.get('provider'), row.get('title',''))
+    if listed is None:
+        # Without a known listing date, the observation day remains the
+        # only available period anchor; it is not a deadline.
+        return row['due'] in required
+    return any(undated_filter(listed, when, policy) is None for when in required.values())
+
+
 def homework_observation(profile, state, source, personal, inferred, today, tz):
     """Validate first, then reconcile only uniquely identified school obligations."""
     provider = profile.get('provider', 'untis')
+    policy = HomeworkPolicy.from_profile(profile)
     normalized = []
     for row in source:
         if not isinstance(row, dict):
@@ -167,8 +191,9 @@ def homework_observation(profile, state, source, personal, inferred, today, tz):
                'due':due.isoformat() if due else old.get('due', iso), 'undated':due is None,
                'minutes':estimate(title), 'markers':sorted(markers)}
         row.pop('exclusion', None)
+        row.pop('ambiguous_deadline', None)
         legacy_deadline_unknown = (
-            (bool(old.get('due')) and 'undated' not in old)
+            (bool(old.get('due')) and old.get('undated') is not True)
             or old.get('legacy_deadline_unknown') is True
         )
         if due is None and legacy_deadline_unknown:
@@ -181,12 +206,15 @@ def homework_observation(profile, state, source, personal, inferred, today, tz):
             row.pop('copy_uid', None)
         if counts[uid] != 1:
             row['status'] = 'unknown'
+            if due is None:
+                row['ambiguous_deadline'] = True
             issues.add('duplicate_source')
         elif copies and copy is None:
             row['status'] = 'unknown'
             # A dated ambiguity is handled by the ledger for the week of its
             # actual deadline; an undated one cannot be scoped safely.
             if due is None:
+                row['ambiguous_deadline'] = True
                 issues.add('ambiguous_undated_copy')
         elif due is None:
             if (completed and not legacy_deadline_unknown
@@ -198,7 +226,10 @@ def homework_observation(profile, state, source, personal, inferred, today, tz):
                 row.pop('completed_on', None)
             else:
                 row['status'] = 'unknown'
-                issues.add('unresolved_deadline')
+                listed = _listing_date(provider, title)
+                if (listed is None or _deadline_uncertain(row)
+                        or undated_filter(listed, today, policy) is None):
+                    issues.add('unresolved_deadline')
         else:
             done = completed or bool(copy and copy['status']=='completed')
             value = raw.get('completed_at') or (copy or {}).get('completed')
@@ -438,8 +469,12 @@ def weekly(profile,state,today):
     scope=source_key(profile)
     required=required_days(profile,state,today)
     excluded=[d for d in days if d not in required]
+    policy=HomeworkPolicy.from_profile(profile)
+    required_dates={d:date.fromisoformat(d) for d in required}
     rows={k:r for k,r in data.get('rows',{}).items()
-          if r['source']==scope and r['due'] in required}
+          if r['source']==scope and (
+              _weekly_homework_relevant(profile,r,required_dates,policy)
+              if r['category']=='homework' else r['due'] in required_dates)}
     coverage=data.get('coverage',{})
     components={}
     blockers=[]
