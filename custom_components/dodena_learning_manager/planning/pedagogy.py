@@ -23,7 +23,7 @@ SCHOOL_TYPES = ("unknown", "primary", "basic", "intermediate", "community",
 LEVELS = ("auto", "G", "M", "E", "primary", "upper")
 STRATEGIES = ("flexible", "strict")
 REST_DAYS = ("auto", "saturday", "sunday", "none")
-SCHOOL_TIME_POLICY = "school-time-v2"
+SCHOOL_TIME_POLICY = "school-time-v3"
 
 
 @dataclass(frozen=True)

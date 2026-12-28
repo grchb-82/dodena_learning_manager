@@ -1,10 +1,10 @@
 # Commit title
 
-fix: automate combined weekly screen-time transfer (v0.2.6)
+fix: distinguish school holidays from missing fulfillment evidence (v0.2.7)
 
 # Commit message
 
-- Automatically apply the verified combined previous-week result to Family Link on Mondays from 05:00, without a separate parental approval.
-- Keep optional parent samples independent of transfer eligibility while honoring explicit reviews and incomplete-data safeguards.
-- Display calculated limits and confirmed transfer results in the sidebar and include transfer status in the parental weekly summary.
-- Remove the obsolete weekly approval action and percentage override.
+- Record verified task-free days and exclude closed undated school homework without awarding unproven completion credit.
+- Treat school holidays as school-free days while preserving phase6 and actual learning obligations.
+- Explain missing weekly coverage and blocked transfers, and record the calculation model and timestamp of new transfers.
+- Preserve historical evidence and previously attempted Family Link limits.

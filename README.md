@@ -50,7 +50,7 @@ Go to **Settings → Devices & services → Add integration → DODENA MATHEMARC
 | Parent help notification | Optional notification when the child explicitly requests help. Default off. |
 | Feedback HA user ID | Optional explicit 32-character hexadecimal user ID. Otherwise the registered Mobile App user is used when available. |
 
-An empty but valid weekday timetable is not proof of a school holiday. The conservative fallback is intentional; a failed calendar read stops planning. A full-day weekday uses the configured care floor because homework supervision and care can be missing from the lesson calendar. School closures or exceptionally shortened care cannot be inferred reliably from missing events alone. In automatic or half-day mode actual shorter lesson spans reduce estimated school load. In full-day mode adjust the care floor when it does not reflect the child's actual schedule.
+A successfully read timetable without lessons has zero school minutes; this does not prove a general exemption from learning. A failed calendar read stops planning. On weekdays with confirmed lessons, full-day mode uses the configured care floor because homework supervision and care can be missing from the lesson calendar. A configured school holiday also has zero school minutes. In automatic or half-day mode actual shorter lesson spans reduce estimated school load. In full-day mode adjust the care floor when it does not reflect the child's actual schedule.
 
 Parent targets are comma-separated notify entity IDs or legacy mobile-app actions. Do not assign a child's device as a parent target. The integration checks exact identifiers and aliases resolved to the same loaded Mobile App registration.
 
@@ -397,8 +397,10 @@ by default, that child's complete phase6 previous Monday–Sunday result. In com
 For example, 90 minutes at 65% becomes 60 minutes. Missing/incomplete results,
 unavailable targets, incompatible units/steps, or shared targets prevent new
 writes. An attempted value is stored before calling `number.set_value`; the
-same target is not blindly overwritten after an ambiguous response. Confirmation
-may be observed later. Seven distinct remote calls cannot be atomic; inspect
+same target is not blindly overwritten after an ambiguous response. Each new
+receipt records the calculation model and timestamp of the first attempt.
+Previously attempted values are not extended after a model change, nor when
+a legacy receipt has no recorded model. Confirmation may be observed later. Seven distinct remote calls cannot be atomic; inspect
 the sidebar for individual confirmation status. A missed Monday does not
 cause a later surprise adjustment. No phase6 data is sent to Family Link;
 only the calculated minute value is written.
@@ -426,7 +428,15 @@ Adjust to your family's needs (total 100%). Categories without obligations are
 excluded and the remaining weights are normalized. Missing coverage, ambiguous
 or disappeared open tasks and unverified returned grades prevent automatic
 transfer rather than creating a penalty. A full seven-day observation period
-is required. No historical completion is invented. Pending optional parent
+is required. Successful empty school sources establish task-free coverage for
+the observed day; they do not fill earlier gaps. A school-confirmed completed
+homework entry without a verified deadline is excluded without timely credit,
+unless existing deadline evidence or conflicting reviews require clarification.
+Outstanding undated homework and unresolved ambiguities remain blockers. If
+a normal plan was not confirmed, an evening read of the exam calendar and
+personal list can verify a task-free current day when no exams or unresolved
+preparation tasks are pending. The sidebar lists the missing dates and specific
+reasons blocking transfer. Pending optional parent
 samples alone do not block the calculation; explicit parent reviews still
 affect the evidence. On Monday from 05:00 local time, the weekly result is
 transferred automatically if the required data and targets are valid.
@@ -451,7 +461,8 @@ count against fulfillment. Parents establish the grace period by indicating
 return. The numerical grade is never used in the screen-time calculation.
 Optional child and parent reminders, parent sample notifications and a
 Monday weekly summary use the assigned notification destinations. The weekly
-summary includes the actual screen-time transfer status. If the configured
+summary includes the actual screen-time transfer status and blocking reasons,
+plus the recorded calculation model and timestamp when available. If the configured
 evening notification window is still open, a later full confirmation can be
 reported once.
 
@@ -461,8 +472,10 @@ five-minute refinement may be applied after at least six measured sessions
 and three exam grades with configured targets; these are planning heuristics,
 not a validated individual learning-time prediction. Manual budget choices and
 age/day workload caps take precedence. Configure holidays, illness or other
-excused dates in the sidebar. A date range excludes the relevant obligations
-and suppresses new learning assignments on those days.
+excused dates in the sidebar. School holidays remove school load, not learning
+obligations: due phase6 cards and actual assigned work remain relevant. Illness
+and other excused dates exclude learning obligations and suppress new learning
+assignments on those days.
 
 The weekly fulfillment sensor is disabled by default, like other sensitive
 individual progress sensors. A non-admin sidebar user receives only their

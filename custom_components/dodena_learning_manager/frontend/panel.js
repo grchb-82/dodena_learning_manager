@@ -496,7 +496,7 @@ class MathemarchPanel extends HTMLElement {
     }
     for(const a of d.fulfillment?.rows||[]){
       if(a.category==='homework'&&['open','late','unknown'].includes(a.status)){
-        const row=line(a.title,`${a.due} · ${STATUS[a.status]}`);
+        const row=line(a.title,`${a.undated?'Ohne bestätigte Frist':a.due} · ${STATUS[a.status]}`);
         if(a.can_complete)row.append(button('Erledigt',()=>this.action('complete_homework',{id:a.id})));
         school.append(row);
       }
@@ -728,7 +728,8 @@ class MathemarchPanel extends HTMLElement {
     const review=card('Aufgabennachweise überprüfen');
     for(const row of d.fulfillment?.rows||[]){
       const item=card(row.title);
-      add(item,empty(`${PARTS[row.category]} · ${row.due} · ${STATUS[row.status]}`),
+      const status=row.exclusion==='completed_without_deadline'?'Vom Schulportal erledigt, nicht zeitlich bewertbar':STATUS[row.status];
+      add(item,empty(`${PARTS[row.category]} · ${row.undated?'Ohne bestätigte Frist':row.due} · ${status}`),
         row.review?empty('Elternbewertung: '+row.review.result+' · '+row.review.reason):null,this.reviewForm(row,false));
       review.append(item);
     }
@@ -741,10 +742,14 @@ class MathemarchPanel extends HTMLElement {
       empty(s.mode==='combined'?'Gesamterfüllung – automatische Berechnung und Übertragung.':'Berechnung aus phase6.'));
     if(s.weekly)add(c,el('div','muted',`${s.weekly.week_start} – ${s.weekly.week_end}`),bar(s.weekly.percent));
     if(s.weekly?.percent==null)c.append(empty('Kein vollständiger Wochenfortschritt verfügbar. Ohne vollständige Daten werden keine neuen Limits übertragen.'));
+    for(const reason of s.blockers||[])c.append(empty(reason));
     const receipts=s.receipt?.days||{};
     const confirmed=Object.values(receipts).filter(r=>r.status==='confirmed').length;
     if(Object.keys(receipts).length){
       c.append(empty(`Übertragung für diese Vorwoche: ${confirmed} von 7 Tagen bestätigt (${percent(s.receipt.percent)} als Berechnungsgrundlage).`));
+      const model=s.receipt.mode==='combined'?'Gesamterfüllung':s.receipt.mode==='phase6'?'Nur phase6':'Nicht dokumentiert (ältere Übertragung)';
+      c.append(line('Modell der Übertragung',model));
+      if(s.receipt.recorded_at)c.append(line('Erster Übertragungsversuch',s.receipt.recorded_at));
     }else if(s.enabled){
       c.append(empty('Automatische Übertragung montags ab 05:00 Uhr bei vollständigen Daten und gültigen Zielen.'));
     }
@@ -799,7 +804,7 @@ class MathemarchPanel extends HTMLElement {
     this.trackSettings('save_settings',{school,level,year,override,strategy,rest,subjects,adaptive,mode,...weights,
       samples,remind,child,parent,grace,report,exceptions});
     add(c,add(el('div','controls'),label('Schulform',school),label('Niveau',level),label('Klasse (0 = automatisch)',year),label('Minuten-Vorgabe (0 = automatisch)',override),label('Budgetstrategie',strategy),label('Ruhetag',rest),label('Fachniveau (z. B. Mathe=E)',subjects),label('Automatisches Budget',adaptive),label('Bildschirmzeit-Modell',mode)),
-      empty('Gewichte zusammen 100 %. Nicht relevante Kategorien werden herausgerechnet; unklare Daten verhindern die automatische Übertragung.'),
+      empty('Gewichte zusammen 100 %. Nicht relevante Kategorien werden herausgerechnet; unklare Daten verhindern die automatische Übertragung. Ferien (holiday) sind schulfrei, keine Lernbefreiung; illness/excused sind Lernbefreiungen.'),
       weightForm,add(el('div','controls'),label('Stichproben pro Woche',samples),label('Notenerinnerungen',remind),label('Kind nach Tagen',child),label('Eltern nach Tagen',parent),label('Frist nach Rückgabe (Tage)',grace),label('Wochenbericht an Eltern',report),label('Ausnahmen: Start;Ende;holiday/illness/excused',exceptions)),
       this.settingsButton('Lerneinstellungen speichern','save_settings',()=>({
         school_type:school.value,education_level:level.value,grade_year:settingNumber(year),budget_override:settingNumber(override),budget_strategy:strategy.value,rest_day:rest.value,subject_levels_text:subjects.value,

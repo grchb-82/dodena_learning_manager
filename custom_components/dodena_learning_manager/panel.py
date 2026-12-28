@@ -12,7 +12,8 @@ from .access import learner_profiles
 from .journal.actions import execute, query, SCHEMAS
 from .journal.core import totals, snapshot
 from .providers.phase6 import link_activity, binding as phase6_binding, current_state as phase6_state, planned_minutes as phase6_minutes
-from .providers.screen_time import DAYS, valid_config, adjusted, confirmed_minutes, weekly_receipt
+from .providers.screen_time import (DAYS, valid_config, adjusted, confirmed_minutes,
+                                     weekly_receipt, transfer_blockers)
 from .fulfillment import options, weekly, source_key
 from .planning.pedagogy import SCHOOL_TIME_POLICY
 from .panel_actions import ACTIONS, LEARNER_ACTIONS, execute as workflow_action
@@ -97,15 +98,21 @@ def build_snapshot(manager,user,msg,today):
     safe_receipt = {}
     if receipt:
         safe_receipt = {'week_start':receipt['week_start'],'percent':receipt.get('percent'),
+                        'mode':receipt.get('mode'),'recorded_at':receipt.get('recorded_at'),
                         'days':{d:{'minutes':r['minutes'],'status':r['status']} for d,r in receipt.get('days',{}).items()}}
-    screen_info = {'enabled':valid_config(screen),'weekly':weekly_data,'receipt':safe_receipt,'mode':cfg['mode']}
+    screen_info = {'enabled':valid_config(screen),'weekly':weekly_data,'receipt':safe_receipt,'mode':cfg['mode'],
+                   'blockers':(composite['blockers'] if combined else [])+
+                              transfer_blockers(manager,profile,weekly_data,receipt)}
+    if (valid_config(screen) and today.weekday()!=0 and not receipt.get('days')
+            and weekly_data and weekly_data.get('percent') is not None):
+        screen_info['blockers'].append('Montagsfenster für diese Vorwoche bereits beendet. Keine nachträgliche Übertragung.')
     if valid_config(screen) and weekly_data and weekly_data.get('percent') is not None:
         screen_info['days'] = [{'day':d,'base':screen['bases'][d],
                                 'minutes':adjusted(screen['bases'][d],weekly_data['percent'],screen.get('minimum',0),screen.get('maximum',1440))} for d in DAYS]
     # Only the selected profile's data; internal markers, source IDs, target
     # entity IDs and other children never enter a learner response.
     data=state.get('fulfillment',{})
-    rows=[{'id':k,**{f:r.get(f) for f in ('category','title','due','status','minutes','review')},
+    rows=[{'id':k,**{f:r.get(f) for f in ('category','title','due','status','minutes','review','undated','exclusion')},
            'can_complete':bool(r.get('copy_uid')) and r['status'] in ('open','late','unknown')}
           for k,r in data.get('rows',{}).items() if r['source']==source_key(profile)]
     rows.sort(key=lambda r:r['due'],reverse=True)

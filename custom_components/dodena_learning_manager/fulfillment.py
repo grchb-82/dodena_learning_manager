@@ -53,8 +53,10 @@ def options(profile):
 
 
 def excused(profile, when):
+    """Only an actual learning exemption, not an ordinary school holiday."""
     iso = when.isoformat() if isinstance(when, date) else when
-    return any(r['start'] <= iso <= r['end'] for r in options(profile)['exceptions'])
+    return any(r['kind'] in ('illness', 'excused') and r['start'] <= iso <= r['end']
+               for r in options(profile)['exceptions'])
 
 
 def source_key(profile):
@@ -139,7 +141,7 @@ def homework_observation(profile, state, source, personal, inferred, today, tz):
     iso = today.isoformat()
     counts = Counter(r[0] for r in normalized)
     seen = set()
-    valid = True
+    issues = set()
     for uid, title, markers, completed, due, raw in normalized:
         key = 'hw_'+digest(scope, uid)
         if key in seen:
@@ -151,20 +153,52 @@ def homework_observation(profile, state, source, personal, inferred, today, tz):
         if copy and (profile['todo']==profile.get('homework') or any(
                 r.get('target')==profile['todo'] and r.get('uid')==copy.get('uid') for r in state.get('records',{}).values())):
             copy = None
+        # Inference omits completed source entries. Preserve a previously
+        # observed, genuinely dated obligation when its deadline disappears
+        # from a subsequently completed source entry.
+        if (due is None and completed and old.get('due')
+                and old.get('undated') is False):
+            due = day(old['due'], tz)
         if due is None and copy and copy.get('due'):
             due = day(copy['due'], tz)
-        # Keep an undated observation in the ledger, but never treat it as a
-        # penalty or as a known deadline. A later source refresh may resolve it.
+        # For undated rows, the stored observation day remains an internal
+        # placeholder, never a proven deadline.
         row = {**old, 'source':scope, 'category':'homework', 'title':title[:220],
                'due':due.isoformat() if due else old.get('due', iso), 'undated':due is None,
                'minutes':estimate(title), 'markers':sorted(markers)}
+        row.pop('exclusion', None)
+        legacy_deadline_unknown = (
+            (bool(old.get('due')) and 'undated' not in old)
+            or old.get('legacy_deadline_unknown') is True
+        )
+        if due is None and legacy_deadline_unknown:
+            row['legacy_deadline_unknown'] = True
+        elif due is not None:
+            row.pop('legacy_deadline_unknown', None)
         if copy and counts[uid]==1:
             row['copy_uid'] = copy['uid']
         else:
             row.pop('copy_uid', None)
-        if counts[uid] != 1 or (copies and copy is None) or due is None:
+        if counts[uid] != 1:
             row['status'] = 'unknown'
-            valid = False
+            issues.add('duplicate_source')
+        elif copies and copy is None:
+            row['status'] = 'unknown'
+            # A dated ambiguity is handled by the ledger for the week of its
+            # actual deadline; an undated one cannot be scoped safely.
+            if due is None:
+                issues.add('ambiguous_undated_copy')
+        elif due is None:
+            if (completed and not legacy_deadline_unknown
+                    and old.get('review',{}).get('result') not in ('partial','not_done','unclear')):
+                # The school source itself confirms closure, but without a
+                # deadline we cannot award timely credit in any particular
+                # week. This is not an outstanding undated obligation.
+                row.update(status='excused', exclusion='completed_without_deadline')
+                row.pop('completed_on', None)
+            else:
+                row['status'] = 'unknown'
+                issues.add('unresolved_deadline')
         else:
             done = completed or bool(copy and copy['status']=='completed')
             value = raw.get('completed_at') or (copy or {}).get('completed')
@@ -179,10 +213,13 @@ def homework_observation(profile, state, source, personal, inferred, today, tz):
         if row['source']==scope and row['category']=='homework' and key not in seen and row['status'] not in ('completed','excused'):
             if not row.get('completed_on'):
                 row['status']='unknown'
-    if valid:
+    if not issues:
         cover(profile, temp, today, 'homework')
+        data.get('homework_coverage_issues', {}).pop(iso, None)
     else:
         data['coverage'].setdefault(iso, {}).pop('homework', None)
+        data.setdefault('homework_coverage_issues', {})[iso] = {
+            'source': scope, 'reasons': sorted(issues)}
     # Preserve references used by the coordinator during a poll.
     target = data_for(state, today)
     target.clear()
@@ -297,6 +334,10 @@ def prune(state,today):
         if k<cutoff:
             del data['coverage'][k]
             changed=True
+    for k in list(data.get('homework_coverage_issues', {})):
+        if k<cutoff:
+            del data['homework_coverage_issues'][k]
+            changed=True
     for k,row in list(data['rows'].items()):
         if row['due']<cutoff and data['checks'].get(k,{}).get('status')!='pending':
             data['rows'].pop(k)
@@ -313,12 +354,33 @@ def row_component(rows,weight):
     scores=[]
     for row in rows:
         result=row.get('review',{}).get('result')
-        if result=='excused' or (not result and row['status']=='excused'):
+        if result=='excused':
+            continue
+        if row.get('undated'):
+            # No due date means no dated denominator. A verified, closed
+            # source entry is neutral unless an explicit review disputes it.
+            if row.get('exclusion')=='completed_without_deadline' and result in (None,'confirmed'):
+                continue
+            return component('unknown',None,weight)
+        if not result and row['status']=='excused':
             continue
         if result=='unclear' or (not result and row['status']=='unknown'):
             return component('unknown',None,weight)
         scores.append(REVIEWS[result] if result in REVIEWS else int(row['status']=='completed'))
     return component('known',round(100*sum(scores)/len(scores),1),weight) if scores else component('excluded',None,weight)
+
+
+def homework_issue_messages(data, missing, scope):
+    """Show only source-scoped reasons from days without verified coverage."""
+    labels={'duplicate_source':'mehrdeutige Schulaufgaben-ID',
+            'ambiguous_undated_copy':'mehrdeutige Kopie ohne Frist',
+            'unresolved_deadline':'offene Aufgabe ohne geklärte Frist'}
+    reasons=set()
+    for d in missing:
+        issue=data.get('homework_coverage_issues',{}).get(d,{})
+        if issue.get('source')==scope:
+            reasons.update(issue.get('reasons',[]))
+    return ['Hausaufgaben: '+labels[reason]+'.' for reason in sorted(reasons & labels.keys())]
 
 
 def weekly(profile,state,today):
@@ -331,17 +393,36 @@ def weekly(profile,state,today):
     weights=cfg['weights']
     scope=source_key(profile)
     required=[d for d in days if not excused(profile,d)]
-    rows={k:r for k,r in data.get('rows',{}).items() if r['source']==scope and r['due'] in required}
+    rows={k:r for k,r in data.get('rows',{}).items()
+          if r['source']==scope and r['due'] in required}
     coverage=data.get('coverage',{})
     components={}
-    for category,kind in [('learning','plan'),('homework','homework')]:
+    blockers=[]
+    history_ok=bool(data.get('started')) and data['started']<=days[0]
+    poll_ok=bool(data.get('poll_ok')) and data.get('poll_day')==today.isoformat()
+    if not data.get('started'):
+        blockers.append('Erfassungsbeginn der Aufgabennachweise fehlt.')
+    elif data['started']>days[0]:
+        blockers.append('Erfassung erst ab '+data['started']+' (Wochenbeginn: '+days[0]+').')
+    if not poll_ok:
+        blockers.append('Keine erfolgreiche aktuelle Abfrage der Aufgabennachweise.')
+    for category,kind,label in [('learning','plan','Prüfungsvorbereitung'),
+                                ('homework','homework','Hausaufgaben')]:
         w=weights[category]
+        missing=[d for d in required if coverage.get(d,{}).get(kind)!=scope]
         if category=='homework' and profile.get('homework_model')=='school':
             components[category]=component('excluded',None,w)
-        elif any(coverage.get(d,{}).get(kind)!=scope for d in required):
+        elif missing:
             components[category]=component('unknown',None,w)
+            components[category]['missing_days']=missing
+            if w:
+                blockers.append(label+': keine bestätigte Erfassung am '+', '.join(missing)+'.')
+                if category=='homework':
+                    blockers.extend(homework_issue_messages(data,missing,scope))
         else:
             components[category]=row_component([r for r in rows.values() if r['category']==category],w)
+            if w and components[category]['status']=='unknown':
+                blockers.append(label+': mindestens ein Aufgabennachweis ist unklar.')
     phase=current_state(profile,state,today)
     phase_week=phase.get('weekly')
     if not binding(profile) or not required or (phase.get('status')=='available' and phase.get('weekly_empty') is True):
@@ -353,9 +434,13 @@ def weekly(profile,state,today):
     else:
         # An aggregate weekly ratio cannot safely remove an excused day.
         components['phase6']=component('unknown',None,weights['phase6'])
+        if weights['phase6']:
+            blockers.append('phase6: kein vollständiger Vorwochenwert für die zu berücksichtigenden Tage.')
     grades={k:r for k,r in data.get('grades',{}).items() if r.get('due') in required and r['status'] not in ('waiting','excluded')}
     if any(r['status']=='reported' for r in grades.values()):
         components['grades']=component('unknown',None,weights['grades'])
+        if weights['grades']:
+            blockers.append('Notenrückmeldung: eine zurückgegebene Note ist noch nicht bestätigt.')
     elif grades:
         scores=[int(r['status']=='confirmed' and r.get('confirmed','9999')<=r['due']) for r in grades.values()]
         components['grades']=component('known',round(100*sum(scores)/len(scores),1),weights['grades'])
@@ -363,8 +448,7 @@ def weekly(profile,state,today):
         components['grades']=component('excluded',None,weights['grades'])
     # A pending optional sample is not a missing source observation. Explicit
     # parent reviews still affect row_component, including unclear evidence.
-    complete=(bool(data.get('poll_ok')) and data.get('poll_day')==today.isoformat()
-              and bool(data.get('started')) and data['started']<=days[0]
+    complete=(history_ok and poll_ok
               and all(c['status']!='unknown' for c in components.values() if c['weight']))
     known=[c for c in components.values() if c['status']=='known' and c['weight']]
     total=sum(c['weight'] for c in known)
@@ -376,4 +460,5 @@ def weekly(profile,state,today):
               'checks':{k:{f:v for f,v in c.items() if f!='notified'} for k,c in data.get('checks',{}).items() if k in rows},
               'phase6':phase_week,'phase6_binding':phase.get('binding'),'phase6_empty':phase.get('weekly_empty'),'complete':complete}
     return {'week_start':start.isoformat(),'week_end':end.isoformat(),'components':components,
-            'complete':complete,'percent':percent,'token':digest(json.dumps(evidence,sort_keys=True))}
+            'complete':complete,'percent':percent,'blockers':blockers,
+            'token':digest(json.dumps(evidence,sort_keys=True))}

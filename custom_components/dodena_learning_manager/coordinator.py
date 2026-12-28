@@ -32,7 +32,8 @@ from .providers.signal import notify as deliver_notification
 from .journal.core import managed_effort, sync_records, reconcile_manual_effort, records_for, snapshot, METHODS
 from .journal.planning import assess as assess_journal
 from .journal.statistics import preferred_method
-from .fulfillment import homework_observation, select_sample, prune, data_for as fulfillment_data, options as fulfillment_options
+from .fulfillment import (homework_observation, select_sample, prune, cover, source_key,
+                          data_for as fulfillment_data, options as fulfillment_options)
 from .grade_reporting import synchronize as synchronize_grades
 from .weekly_preview import build_preview
 from .obligation_notifications import notify_obligations
@@ -168,6 +169,7 @@ class LearningManager:
                 homework_observation(profile,state,source,items,inferred,now.date(),now.tzinfo)
                 state['homework_deadlines']=cache
                 await self.apply_homework_deadlines(profile,state,source,inferred,items,now)
+                await self.observe_empty_plan(profile,state,now)
                 data.update(last_poll=now.timestamp(),poll_day=now.date().isoformat(),poll_ok=True)
                 await self.store.save()
             except Exception:
@@ -179,6 +181,30 @@ class LearningManager:
         changed=prune(state,now.date()) or changed
         if changed:
             await self.store.save()
+
+    async def observe_empty_plan(self,profile,state,now):
+        """Verify a task-free CURRENT day if no scheduled plan was confirmed.
+
+        A late read may establish absence of today's preparation obligations;
+        it never invents historical coverage or performs a new planning run.
+        The caller has already successfully read/reconciled the personal list.
+        """
+        today=now.date()
+        iso=today.isoformat()
+        data=fulfillment_data(state,today)
+        scope=source_key(profile)
+        if (now.time()<time(18,30) or data['coverage'].get(iso,{}).get('plan')==scope
+                or any(row['source']==scope and row['category']=='learning' and row['due']==iso
+                       and row['status'] not in ('completed','excused') for row in data['rows'].values())):
+            return
+        try:
+            exams=exam_events(await self.api.calendar(profile['exams'],today,now.tzinfo,22),
+                              profile['exams'],now.tzinfo,profile['provider'])
+        except Exception as exc:
+            _LOGGER.debug("Task-free day could not be verified (%s)",type(exc).__name__)
+            return
+        if not active_exams(exams,today):
+            cover(profile,state,today,'plan')
 
     async def apply_homework_deadlines(self,profile,state,source,inferred,items,now):
         """Correct existing personal copies independently of planning slots."""

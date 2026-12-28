@@ -114,6 +114,51 @@ def weekly_receipt(state, today):
     return receipt if receipt.get('week_start') == start.isoformat() else {}
 
 
+def requested_limits(config, percent):
+    return {d:{'target':config['targets'][d],
+               'minutes':adjusted(config['bases'][d],percent,config.get('minimum',0),config.get('maximum',1440))}
+            for d in DAYS}
+
+
+def receipt_conflict(receipt, mode, percent, requested):
+    """Once a day was attempted, do not mix calculation models or settings."""
+    return bool(receipt.get('days') and (
+        receipt.get('mode')!=mode or receipt.get('percent')!=percent
+        or receipt.get('requested')!=requested))
+
+
+def unavailable_days(states, requested, receipt):
+    return [d for d in DAYS if d not in receipt.get('days',{})
+            and not number_target(states.get(requested[d]['target']),requested[d]['minutes'])]
+
+
+def transfer_blockers(manager, profile, week, receipt):
+    """Explain current eligibility without writing or exposing target names."""
+    config=profile.get('screen_time',{})
+    if not config.get('enabled'):
+        return []
+    if not valid_config(config):
+        return ['Family Link: Zielkonfiguration oder Minutenbestätigung fehlt.']
+    if shared_targets(manager.config['children'],profile):
+        return ['Family Link: Zielentitäten werden von mehreren Kindern verwendet.']
+    if not week or week.get('percent') is None:
+        return []
+    from ..fulfillment import options
+    mode=options(profile)['mode']
+    try:
+        requested=requested_limits(config,week['percent'])
+    except (ValueError,TypeError,InvalidOperation):
+        return ['Family Link: ungültiger Wochenwert.']
+    if receipt_conflict(receipt,mode,week['percent'],requested):
+        # Even a legacy receipt must remain final; its model was not recorded.
+        return ['Für diese Woche existiert bereits eine Übertragung mit anderer oder nicht dokumentierter Berechnungsgrundlage. Keine erneute Änderung.']
+    missing=unavailable_days(manager.hass.states,requested,receipt)
+    if missing:
+        labels=dict(zip(DAYS,('Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag')))
+        return ['Family Link: Ziel nicht verfügbar oder unvereinbares Minutenlimit für '+', '.join(labels[d] for d in missing)+'.']
+    return []
+
+
 async def apply_week(manager, profile, now, *, allow_write=True):
     """Write at most once per target/week; verify a complete, fresh source first.
 
@@ -124,7 +169,8 @@ async def apply_week(manager, profile, now, *, allow_write=True):
     if not valid_config(config):
         return
     from ..fulfillment import options, weekly
-    combined=options(profile)["mode"]=="combined"
+    mode=options(profile)["mode"]
+    combined=mode=="combined"
     if (not combined and not profile.get("phase6")) or shared_targets(manager.config["children"],profile):
         return
     state = manager.store.child(profile)
@@ -156,22 +202,21 @@ async def apply_week(manager, profile, now, *, allow_write=True):
     if not week or week.get('week_start')!=start.isoformat() or week.get('week_end')!=end.isoformat():
         return
     try:
-        values = {d:adjusted(config['bases'][d],week['percent'],config.get('minimum',0),config.get('maximum',1440)) for d in DAYS}
+        requested = requested_limits(config,week['percent'])
     except (ValueError,TypeError,InvalidOperation):
         return
-    requested = {d:{'target':config['targets'][d],'minutes':values[d]} for d in DAYS}
     receipt = state.get('screen_time',{})
-    if receipt.get('week_start') != start.isoformat():
-        receipt = {'week_start':start.isoformat(),'week_end':end.isoformat(),'percent':week['percent'],'requested':requested,'days':{}}
-    # Freeze the original week's settings after the first attempt; changes to
-    # the configured targets or the source cannot overwrite a manual adjustment.
-    if receipt.get('days') and (receipt.get('percent') != week['percent'] or receipt.get('requested') != requested):
+    if receipt.get('week_start') != start.isoformat() or not receipt.get('days'):
+        receipt = {'week_start':start.isoformat(),'week_end':end.isoformat(),'percent':week['percent'],
+                   'mode':mode,'recorded_at':now.isoformat(),'requested':requested,'days':{}}
+    # Freeze the original week's settings and model after the first attempt.
+    # An unlabelled legacy receipt may be observed, but never extended blindly.
+    if receipt_conflict(receipt,mode,week['percent'],requested):
         return
-    states = {d:manager.hass.states.get(config['targets'][d]) for d in DAYS}
-    if any(not number_target(states[d],values[d]) for d in DAYS if d not in receipt['days']):
+    if unavailable_days(manager.hass.states,requested,receipt):
         return
     for d in DAYS:
-        target, value = config['targets'][d],values[d]
+        target, value = requested[d]['target'],requested[d]['minutes']
         if d in receipt['days']:
             row = receipt['days'][d]
             if row['status'] != 'confirmed' and equals(manager.hass.states.get(target),value):

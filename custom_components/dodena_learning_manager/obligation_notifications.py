@@ -1,7 +1,8 @@
 """Bounded reminders for grade obligations, parent samples and weekly summaries."""
 from datetime import date, timedelta
 from .fulfillment import options, weekly
-from .providers.screen_time import DAYS, valid_config, weekly_receipt
+from .providers.screen_time import DAYS, valid_config, weekly_receipt, transfer_blockers
+from .providers.phase6 import current_state
 from .notifications import child_targets, parent_targets, due, settings, format_lines
 
 
@@ -61,11 +62,18 @@ async def notify_weekly_report(manager,profile,state,parents,now):
                  for k,v in result['components'].items())
 
     receipt=weekly_receipt(state,today)
+    combined=options(profile)['mode']=='combined'
+    if combined:
+        lines.extend(result['blockers'])
+    week=result if combined else current_state(profile,state,today).get('weekly')
+    lines.extend(transfer_blockers(manager,profile,week,receipt))
     days=receipt.get('days',{})
     confirmed=sum(days.get(d,{}).get('status')=='confirmed' for d in DAYS)
     if days:
         lines.append('Bildschirmzeit: '+str(confirmed)+' von 7 Tagen bestätigt.')
         lines.append('Berechnungsgrundlage der Übertragung: '+str(receipt['percent'])+' %.')
+        model={'combined':'Gesamterfüllung','phase6':'Nur phase6'}.get(receipt.get('mode'),'Nicht dokumentiert (ältere Übertragung)')
+        lines.append('Modell der Übertragung: '+model+'.')
         if confirmed==len(DAYS):
             lines.append('Die Wochenlimits wurden bestätigt: '+str(sum(days[d]['minutes'] for d in DAYS))+' Minuten insgesamt.')
         else:
