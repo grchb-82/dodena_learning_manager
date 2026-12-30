@@ -249,7 +249,7 @@ class FamilyOptions(GradeOptionsMixin, ExternalOptionsMixin, config_entries.Opti
     async def async_step_init(self,user_input=None):
         data=self.config_entry.options or self.config_entry.data
         self._data={**data,"parents":list(data["parents"]),"children":[dict(p) for p in data["children"]]}
-        return self.async_show_menu(step_id="init",menu_options=["add","edit","remove","parents","grades","notifications","phase6","screen_time","panel_access"])
+        return self.async_show_menu(step_id="init",menu_options=["add","edit","remove","parents","grades","notifications","phase6","screen_time","panel_access","guardians"])
 
     async def async_step_add(self,user_input=None):
         self._old={}
@@ -291,7 +291,7 @@ class FamilyOptions(GradeOptionsMixin, ExternalOptionsMixin, config_entries.Opti
             data = complete_profile(user_input, self._identity)
             error=validate_profile(self.hass,self._provider,data,others,self._data["parents"])
             if not error:
-                profile={**{k:self._old[k] for k in ("phase6","screen_time","panel_user","advanced","signal") if k in self._old},
+                profile={**{k:self._old[k] for k in ("phase6","screen_time","panel_user","advanced","signal","grading_school") if k in self._old},
                          **data,"id":self._old.get("id",uuid4().hex),"provider":self._provider}
                 self._data["children"]=others+[profile]
                 return self.async_create_entry(title="",data=self._data)

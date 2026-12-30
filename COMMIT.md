@@ -1,9 +1,11 @@
 # Commit title
 
-fix: exclude stale undated school homework from weekly fulfillment (v0.2.10)
+feat: release MATHEMARCH v1.0.0 with guardian access and school-specific grading
 
-# Commit message
+# Commit description
 
-- Apply the configured homework age limit to undated Schulmanager listings during each evaluated day.
-- Stop stale listings from blocking current homework coverage or weekly screen-time calculation through internal observation-date placeholders.
-- Preserve verified deadlines, unresolved ambiguities, disputed evidence and original assignment history without awarding unproven completion credit.
+- Grant explicitly assigned guardians access to all learning profiles while isolating learner accounts and protecting administrator-only configuration.
+- Preserve completed learning checks in a separate history with their results, reviewers and timestamps.
+- Introduce shared school-specific grading rules for decimal grades, plus/minus modifiers and IHK-based 0–100 point assessments.
+- Preserve original assessment values and use normalized grades for weighted summaries, trends, targets and grade-based learning priorities.
+- Expand the MATHEMARCH grade book and settings with grade entry, school assignment and configurable assessment rules.

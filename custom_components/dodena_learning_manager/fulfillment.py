@@ -3,6 +3,7 @@ from collections import Counter
 from copy import deepcopy
 from datetime import date, timedelta
 import json
+from uuid import uuid4
 from .models import day, digest, text
 from .planning.budget import estimate
 from .providers.homework import HomeworkPolicy, schulmanager_list_date, undated_filter
@@ -273,6 +274,7 @@ def learning_observation(profile, state, records, today):
         previous_status=row.get('status')
         previous_due=row.get('due')
         previous_revision=row.get('revision')
+        archive_check(data_for(state,today),slot)
         row.update(category='learning', source=scope, title=record['title'],
                    due=record['due'], minutes=record['minutes'], record=key,
                    revision=record.get('completion_revision'))
@@ -289,7 +291,9 @@ def learning_observation(profile, state, records, today):
         if previous_due and (previous_due!=row['due'] or previous_revision!=row.get('revision')
                              or previous_status=='completed' and not record.get('completed_on')):
             row.pop('review',None)
-            data_for(state,today)['checks'].pop(slot,None)
+            data=data_for(state,today)
+            archive_check(data,slot)
+            data['checks'].pop(slot,None)
 
 
 def retire_learning(profile,state,key,record,today):
@@ -311,7 +315,36 @@ def parent_review(data, key, result, reason, today):
     row['review']={'result':result,'reason':reason.strip(),'date':today.isoformat()}
 
 
-def check_result(state,key,result,mastery,reason,today):
+def archived_check(data,key,check):
+    """Snapshot the resolved sample independently of the mutable task record."""
+    row=data.get('rows',{}).get(key,{})
+    return {'id':check.get('history_id') or digest('legacy_check',key,check.get('requested','')),
+            'task_id':key,'title':row.get('title',check.get('title','Lernkontrolle')),
+            **{f:check.get(f) for f in ('status','requested','result','mastery','reason','date')}}
+
+
+def archive_check(data,key,*,reviewer=None,resolved_at=None):
+    check=data.get('checks',{}).get(key)
+    if not check or check.get('status')!='resolved':
+        return
+    row=archived_check(data,key,check)
+    if reviewer is not None:
+        row.update(reviewer_id=reviewer['id'],reviewer_name=reviewer['name'],resolved_at=resolved_at)
+    data.setdefault('check_history',{}).setdefault(row['id'],row)
+    check['history_id']=row['id']
+
+
+def completed_checks(data):
+    history=dict(data.get('check_history',{}))
+    # Legacy resolved rows remain visible immediately; archive when retired.
+    for key,check in data.get('checks',{}).items():
+        if check.get('status')=='resolved':
+            row=archived_check(data,key,check)
+            history.setdefault(row['id'],row)
+    return sorted(history.values(),key=lambda r:(r.get('resolved_at') or r.get('date') or '',r['id']),reverse=True)
+
+
+def check_result(state,key,result,mastery,reason,today,*,reviewer=None,resolved_at=None):
     data=data_for(state,today)
     check=data['checks'][key]
     if check['status']!='pending' or mastery not in ('unchecked','secure','practice','help'):
@@ -323,7 +356,9 @@ def check_result(state,key,result,mastery,reason,today):
             raise ValueError('Invalid sample observation')
     else:
         parent_review(data,key,result,reason,today)
-    check.update(status='resolved',result=result,mastery=mastery,reason=reason.strip(),date=today.isoformat())
+    check.update(status='resolved',result=result,mastery=mastery,reason=reason.strip(),date=today.isoformat(),
+                 history_id=uuid4().hex)
+    archive_check(data,key,reviewer=reviewer,resolved_at=resolved_at)
     # Understanding is recorded separately; never treat an unclear or rejected
     # completion as externally verified proficiency.
     row=data['rows'][key]
@@ -342,9 +377,10 @@ def select_sample(profile,state,today):
     limit=cfg['samples']
     if not limit or excused(profile,today):
         return False
-    if any(c.get('requested','')>=start and c.get('result') in ('partial','not_done','unclear') for c in checks.values()):
+    observations=completed_checks(data)+[c for c in checks.values() if c.get('status')=='pending']
+    if any((c.get('requested') or '')>=start and c.get('result') in ('partial','not_done','unclear') for c in observations):
         limit=min(5,limit+1)
-    if sum(c.get('requested','')>=start for c in checks.values())>=limit or any(c.get('requested')==iso for c in checks.values()):
+    if sum((c.get('requested') or '')>=start for c in observations)>=limit or any(c.get('requested')==iso for c in observations):
         return False
     scope=source_key(profile)
     candidates=[k for k,r in data['rows'].items() if r['source']==scope and r.get('completed_on')==iso
@@ -371,6 +407,7 @@ def prune(state,today):
             changed=True
     for k,row in list(data['rows'].items()):
         if row['due']<cutoff and data['checks'].get(k,{}).get('status')!='pending':
+            archive_check(data,k)
             data['rows'].pop(k)
             data['checks'].pop(k,None)
             changed=True
@@ -550,7 +587,7 @@ def weekly(profile,state,today):
     evidence={'source':scope,'week':days[0],'options':cfg,'screen':profile.get('screen_time',{}),
               'rows':rows,'coverage':{d:coverage.get(d,{}) for d in required},
               'grades':{k:{f:v for f,v in r.items() if not f.startswith('last_')} for k,r in grades.items()},
-              'checks':{k:{f:v for f,v in c.items() if f!='notified'} for k,c in data.get('checks',{}).items() if k in rows},
+              'checks':{k:{f:v for f,v in c.items() if f not in ('notified','history_id')} for k,c in data.get('checks',{}).items() if k in rows},
               'phase6':phase_week,'phase6_binding':phase.get('binding'),'phase6_empty':phase.get('weekly_empty'),
               'excluded_days':excluded,'complete':complete}
     if components['homework'].get('basis')=='current_source_no_obligations':

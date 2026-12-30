@@ -21,6 +21,7 @@ def grade_for(state, exam):
     if not row or row['kind'] not in ('exam','test') or row['date'] != exam['exam_date'] or match_subject(exam['subject'],[row['subject']]) != row['subject']:
         return None
     return {'grade_id':key,'grade':row['grade'],'kind':row['kind'],
+            **({'assessment':row['assessment']} if row.get('assessment') else {}),
             'target':state.get('grade_book',{}).get('targets',{}).get(row['subject'])}
 
 

@@ -10,7 +10,7 @@ from homeassistant.util import dt as dt_util
 from ..const import DOMAIN
 from ..grades.book import subject_key, match_subject
 from ..diagnostics import run_plan
-from ..access import learner_profiles
+from ..access import learner_profiles, can_manage
 from .core import data_for, sync_records, snapshot, totals, RETENTION_DAYS
 from .statistics import grade_for, comparisons
 
@@ -129,14 +129,17 @@ def put_activity(journal,data,now,update):
     return key
 
 
-async def execute(manager, action, data, *, learner_user=None):
+async def execute(manager, action, data, *, learner_user=None, panel_user=None):
     async with manager.lock:
         if manager.stopping:
             raise ServiceValidationError('Learning Manager is reloading')
-        matches=[p for p in manager.config['children'] if data['child'] in (p['id'],p['name'])]
+        matches=[p for p in manager.config['children'] if
+                 (data['child']==p['id'] if panel_user is not None else data['child'] in (p['id'],p['name']))]
         if len(matches)!=1:
             raise ServiceValidationError('Unknown or ambiguous child')
         profile=matches[0]
+        if panel_user is not None and not can_manage(manager,panel_user):
+            raise PermissionError('Guardian required')
         if learner_user is not None:
             if action!='log_study' or data.get('evidence_type')=='external_check':
                 raise ServiceValidationError('Learner operation not permitted')

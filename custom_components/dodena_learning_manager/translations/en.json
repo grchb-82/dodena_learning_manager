@@ -118,7 +118,8 @@
           "notifications": "Notifications and summaries",
           "phase6": "phase6 connection",
           "screen_time": "Family Link – screen time",
-          "panel_access": "Sidebar access"
+          "panel_access": "Sidebar access",
+          "guardians": "Guardians"
         }
       },
       "add": {
@@ -246,12 +247,13 @@
           "subject": "Subject",
           "date": "Date (YYYY-MM-DD)",
           "kind": "Type",
-          "grade": "Grade (1–6)",
+          "grade": "Assessment (e.g. 2.5, 2+, 85)",
           "weight": "Weight (empty = subject default)",
           "exam": "Related exam (optional)",
-          "note": "Comment (optional)"
+          "note": "Comment (optional)",
+          "scale": "Assessment scale (grade or points)"
         },
-        "description": "Types: exam = classwork, test, oral, presentation, practical, other. Use decimal grades such as 2.5."
+        "description": "Grades 1–6 including decimals and +/− or points 0–100. Select the assessment scale explicitly."
       },
       "grade_edit_form": {
         "title": "Edit grade",
@@ -259,12 +261,13 @@
           "subject": "Subject",
           "date": "Date (YYYY-MM-DD)",
           "kind": "Type",
-          "grade": "Grade (1–6)",
+          "grade": "Assessment (e.g. 2.5, 2+, 85)",
           "weight": "Weight (empty = subject default)",
           "exam": "Related exam (optional)",
-          "note": "Comment (optional)"
+          "note": "Comment (optional)",
+          "scale": "Assessment scale (grade or points)"
         },
-        "description": "Types: exam = classwork, test, oral, presentation, practical, other. Use decimal grades such as 2.5."
+        "description": "Grades 1–6 including decimals and +/− or points 0–100. Select the assessment scale explicitly."
       },
       "grade_edit": {
         "title": "Edit grade",
@@ -288,7 +291,7 @@
         "title": "Set subject target",
         "data": {
           "subject": "Subject",
-          "target": "Target grade (0 = remove)"
+          "target": "Target grade (1–6, +/−; 0 removes)"
         }
       },
       "grade_weight": {
@@ -392,6 +395,13 @@
         "data": {
           "user_id": "HA user ID"
         }
+      },
+      "guardians": {
+        "title": "Guardians",
+        "description": "Enter active guardian HA user IDs separated by commas or newlines. All children are visible in MATHEMARCH. Do not assign learner accounts.",
+        "data": {
+          "user_ids": "HA user IDs"
+        }
       }
     },
     "error": {
@@ -412,7 +422,8 @@
       "invalid_phase6_source": "phase6 profile unavailable or already assigned.",
       "invalid_subject": "Invalid school subject.",
       "invalid_screen_time": "A phase6 binding, seven distinct minute entities and valid limits are required.",
-      "invalid_panel_user": "Invalid or non-unique non-admin user ID."
+      "invalid_panel_user": "Invalid or non-unique non-admin user ID.",
+      "invalid_guardians": "Invalid user ID or conflict with a learner account."
     },
     "abort": {
       "single_instance_allowed": "Only one family entry is allowed.",
@@ -652,8 +663,8 @@
           "description": "Assessment type"
         },
         "grade": {
-          "name": "Actual grade",
-          "description": "Actual grade"
+          "name": "Assessment",
+          "description": "Grade 1–6 including decimals or +/−, or points 0–100."
         },
         "weight": {
           "name": "Weight",
@@ -666,6 +677,10 @@
         "exam": {
           "name": "Related exam",
           "description": "Related exam"
+        },
+        "scale": {
+          "name": "Assessment scale",
+          "description": "grade (default) or points; school point rules are applied."
         }
       }
     },
@@ -690,8 +705,8 @@
           "description": "Assessment type"
         },
         "grade": {
-          "name": "Actual grade",
-          "description": "Actual grade"
+          "name": "Assessment",
+          "description": "Grade 1–6 including decimals or +/−, or points 0–100."
         },
         "weight": {
           "name": "Weight",
@@ -708,6 +723,10 @@
         "grade_id": {
           "name": "Grade ID",
           "description": "Grade ID"
+        },
+        "scale": {
+          "name": "Assessment scale",
+          "description": "grade (default) or points; school point rules are applied."
         }
       }
     },

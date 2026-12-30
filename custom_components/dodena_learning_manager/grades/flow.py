@@ -5,6 +5,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 from .actions import execute
 from .book import KINDS, new_book, period
+from .scales import school_policy
 
 
 def select(options):
@@ -18,6 +19,7 @@ def grade_schema(old):
                        required("date", dt_util.now().date().isoformat()): str,
                        required("kind", "exam"): select(list(KINDS)),
                        required("grade", ""): str,
+                       required("scale", "grade"): select(["grade","points"]),
                        vol.Optional("weight", default="" if old.get("weight") is None else str(old["weight"])): str,
                        vol.Optional("exam", default=old.get("exam", "")): str,
                        vol.Optional("note", default=old.get("note", "")): str})
@@ -64,6 +66,14 @@ class GradeOptionsMixin:
             except ServiceValidationError:
                 errors["base"] = "invalid_grade"
         values = dict(user_input or old)
+        if user_input is None:
+            if old.get("assessment"):
+                values.update(grade=old["assessment"]["original"],scale=old["assessment"]["scale"])
+            elif not old:
+                manager=self._grade_manager()
+                profile=next((p for p in manager.config["children"] if p["id"]==self._grade_child),None) if manager else None
+                if profile:
+                    values["scale"]=school_policy(manager.config,profile)["scale"]
         if "grade" in values:
             values["grade"] = str(values["grade"])
         return self.async_show_form(step_id=step, data_schema=grade_schema(values), errors=errors)
@@ -74,7 +84,7 @@ class GradeOptionsMixin:
     def _grade_choice(self):
         rows = self._grade_rows()
         return vol.Schema({vol.Required("grade_id"): select([
-            {"value": key, "label": f"{row['date']} · {row['subject']} · {row['grade']} · {row['kind']}"}
+            {"value": key, "label": f"{row['date']} · {row['subject']} · {row.get('assessment',{}).get('original',row['grade'])} · {row['kind']}"}
             for key, row in sorted(rows.items(), key=lambda pair: pair[1]["date"], reverse=True)])})
 
     async def async_step_grade_edit(self, user_input=None):

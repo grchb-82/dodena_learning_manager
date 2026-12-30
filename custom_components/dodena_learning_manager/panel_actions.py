@@ -4,6 +4,8 @@ from copy import deepcopy
 from .fulfillment import (validated_options, data_for, parent_review, check_result,
                           source_key, validated_review, options, required_days)
 from .grade_reporting import act as grade_action, synchronize
+from .access import can_manage, learner_profiles
+from .grades.scales import normalized_school, validated_policy
 from .study_timer import act as timer_action
 from .providers.homework_copy import marker_lines
 from .providers.screen_time import configured_screen, apply_week, transfer_result, weekly_receipt
@@ -17,7 +19,10 @@ LEARNER_ACTIONS=('complete_task','timer_start','timer_pause','timer_resume','tim
                  'complete_homework','report_grade')
 PARENT_ACTIONS=('grade_waiting','grade_returned','grade_excluded','confirm_grade','parent_review','check_result',
                 'save_settings','save_screen','save_notifications',
-                'save_signal','save_signal_parents','test_signal','recalculate_week')
+                'save_signal','save_signal_parents','test_signal','recalculate_week',
+                'assign_grading_school','save_grading_policy')
+# Entity destinations and notification routing remain system configuration.
+ADMIN_ACTIONS=('save_screen','save_signal','save_signal_parents','test_signal')
 ACTIONS=LEARNER_ACTIONS+PARENT_ACTIONS
 
 
@@ -72,7 +77,7 @@ async def complete_homework(manager,profile,state,key,today):
     await manager.store.save()
 
 
-def update_config(manager,profile,changes=None,notifications=None,signal_parents=None):
+def update_config(manager,profile,changes=None,notifications=None,signal_parents=None,grading_schools=None):
     updated=deepcopy(manager.config)
     if changes is not None:
         match=next(p for p in updated['children'] if p['id']==profile['id'])
@@ -81,6 +86,8 @@ def update_config(manager,profile,changes=None,notifications=None,signal_parents
         updated['notifications']=notifications
     if signal_parents is not None:
         updated['signal_parents']=signal_parents
+    if grading_schools is not None:
+        updated['grading_schools']=grading_schools
     if (changes is not None and 'signal' in changes) or signal_parents is not None:
         validate_unique(updated)
     manager.hass.config_entries.async_update_entry(manager.entry,options=updated)
@@ -88,8 +95,12 @@ def update_config(manager,profile,changes=None,notifications=None,signal_parents
 
 
 def save_settings(manager,profile,data):
-    require_fields(data,('advanced','school_type','education_level','grade_year','budget_override','rest_day','budget_strategy','subject_levels_text'),('advanced',))
+    require_fields(data,('advanced','school_type','education_level','grade_year','budget_override','rest_day','budget_strategy','subject_levels_text','grade_planning'),('advanced',))
     result={'advanced':validated_options(data['advanced'])}
+    if 'grade_planning' in data:
+        if type(data['grade_planning']) is not bool:
+            raise ValueError('Invalid grade planning setting')
+        result['grade_planning']=data['grade_planning']
     choices={'school_type':SCHOOL_TYPES,'education_level':LEVELS,'rest_day':REST_DAYS,'budget_strategy':STRATEGIES}
     for key,allowed in choices.items():
         if key in data:
@@ -165,9 +176,45 @@ async def recalculate_week(manager,profile,data,now):
     return await apply_week(manager,profile,now,manual=True)
 
 
+def assign_grading_school(manager,profile,data):
+    require_fields(data,('school',),('school',))
+    name=normalized_school(data['school'])
+    schools=deepcopy(manager.config.get('grading_schools',{}))
+    if name:
+        key=name.casefold()
+        if key not in schools:
+            if len(schools)>=100:
+                raise ValueError('Too many schools')
+            schools[key]=validated_policy({'scale':'points' if profile.get('school_type')=='community' else 'grade'})
+        name=next((p['grading_school'] for p in manager.config['children']
+                   if p.get('grading_school','').casefold()==key),name)
+    update_config(manager,profile,{'grading_school':name},grading_schools=schools)
+
+
+def save_grading_policy(manager,profile,data):
+    require_fields(data,('school','policy'),('school','policy'))
+    name=normalized_school(data['school'])
+    if not name or name.casefold()!=profile.get('grading_school','').casefold():
+        raise ValueError('Assign the school first')
+    schools=deepcopy(manager.config.get('grading_schools',{}))
+    if name.casefold() not in schools:
+        raise ValueError('Unknown school')
+    schools[name.casefold()]=validated_policy(data['policy'])
+    update_config(manager,profile,grading_schools=schools)
+
+
 async def execute(manager,profile,user,action,data,now):
-    if action not in ACTIONS or (not user.is_admin and action not in LEARNER_ACTIONS):
+    manages=can_manage(manager,user)
+    if (action not in ACTIONS or (action in ADMIN_ACTIONS and not getattr(user,'is_admin',False))
+            or (not manages and (action not in LEARNER_ACTIONS or not getattr(user,'is_active',False)
+                                or not any(p['id']==profile['id'] for p in learner_profiles(manager,user.id))))):
         raise PermissionError('Parent only')
+    if action=='assign_grading_school':
+        assign_grading_school(manager,profile,data)
+        return {}
+    if action=='save_grading_policy':
+        save_grading_policy(manager,profile,data)
+        return {}
     if action=='recalculate_week':
         return await recalculate_week(manager,profile,data,now)
     if action=='save_settings':
@@ -210,15 +257,18 @@ async def execute(manager,profile,user,action,data,now):
     original=deepcopy(state)
     try:
         if action in ('report_grade','grade_waiting','grade_returned','grade_excluded','confirm_grade'):
-            require_fields(data,('id','grade'),('id',))
+            require_fields(data,('id','grade','scale'),('id',))
             synchronize(profile,state,now.date())
-            grade_action(profile,state,identifier(data['id']),action,data.get('grade'),now.date(),user.is_admin)
+            grade_action(profile,state,identifier(data['id']),action,data.get('grade'),now.date(),manages,
+                         config=manager.config,scale=data.get('scale','grade'))
         elif action=='parent_review':
             require_fields(data,('id','result','reason'),('id','result','reason'))
             parent_review(data_for(state,now.date()),identifier(data['id']),data['result'],data['reason'],now.date())
         elif action=='check_result':
             require_fields(data,('id','result','mastery','reason'),('id','result','mastery','reason'))
-            check_result(state,identifier(data['id']),data['result'],data['mastery'],data['reason'],now.date())
+            check_result(state,identifier(data['id']),data['result'],data['mastery'],data['reason'],now.date(),
+                         reviewer={'id':user.id,'name':str(getattr(user,'name','') or user.id)[:100]},
+                         resolved_at=now.isoformat())
         else:
             raise ValueError('Invalid action')
         await manager.store.save()

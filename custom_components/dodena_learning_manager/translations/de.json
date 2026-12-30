@@ -118,7 +118,8 @@
           "notifications": "Benachrichtigungen und Zusammenfassungen",
           "phase6": "phase6-Anbindung",
           "screen_time": "Family Link – Bildschirmzeit",
-          "panel_access": "Seitenleisten-Zugriff"
+          "panel_access": "Seitenleisten-Zugriff",
+          "guardians": "Erziehungsberechtigte"
         }
       },
       "add": {
@@ -246,12 +247,13 @@
           "subject": "Fach",
           "date": "Datum (JJJJ-MM-TT)",
           "kind": "Leistungsart",
-          "grade": "Ist-Note (1–6)",
+          "grade": "Bewertung (z. B. 2,5, 2+, 85)",
           "weight": "Gewichtung (leer = Fachstandard)",
           "exam": "Zugehörige Prüfung (optional)",
-          "note": "Bemerkung (optional)"
+          "note": "Bemerkung (optional)",
+          "scale": "Bewertungssystem (grade = Note, points = Punkte)"
         },
-        "description": "Leistungsarten: exam = Klassenarbeit, test = Test, oral = mündlich, presentation = Referat, practical = praktisch, other = sonstige. Dezimalnoten wie 2,5 sind möglich."
+        "description": "Noten 1–6 einschließlich Kommanoten und +/− oder Punkte 0–100. Das Bewertungssystem ausdrücklich auswählen."
       },
       "grade_edit_form": {
         "title": "Note bearbeiten",
@@ -259,12 +261,13 @@
           "subject": "Fach",
           "date": "Datum (JJJJ-MM-TT)",
           "kind": "Leistungsart",
-          "grade": "Ist-Note (1–6)",
+          "grade": "Bewertung (z. B. 2,5, 2+, 85)",
           "weight": "Gewichtung (leer = Fachstandard)",
           "exam": "Zugehörige Prüfung (optional)",
-          "note": "Bemerkung (optional)"
+          "note": "Bemerkung (optional)",
+          "scale": "Bewertungssystem (grade = Note, points = Punkte)"
         },
-        "description": "Leistungsarten: exam = Klassenarbeit, test = Test, oral = mündlich, presentation = Referat, practical = praktisch, other = sonstige. Dezimalnoten wie 2,5 sind möglich."
+        "description": "Noten 1–6 einschließlich Kommanoten und +/− oder Punkte 0–100. Das Bewertungssystem ausdrücklich auswählen."
       },
       "grade_edit": {
         "title": "Note bearbeiten",
@@ -288,7 +291,7 @@
         "title": "Soll-Note festlegen",
         "data": {
           "subject": "Fach",
-          "target": "Soll-Note (0 = entfernen)"
+          "target": "Zielnote (1–6, +/−; 0 = entfernen)"
         }
       },
       "grade_weight": {
@@ -392,6 +395,13 @@
         "data": {
           "user_id": "HA-Benutzer-ID"
         }
+      },
+      "guardians": {
+        "title": "Erziehungsberechtigte",
+        "description": "HA-Benutzer-IDs aktiver Erziehungsberechtigter (Komma oder Zeilenumbruch). Alle Kinder sind im MATHEMARCH-Panel sichtbar. Keine Kinderkonten eintragen.",
+        "data": {
+          "user_ids": "HA-Benutzer-IDs"
+        }
       }
     },
     "error": {
@@ -412,7 +422,8 @@
       "invalid_phase6_source": "phase6-Profil nicht verfügbar oder bereits zugeordnet.",
       "invalid_subject": "Ungültiges Schulfach.",
       "invalid_screen_time": "phase6-Anbindung, sieben unterschiedliche Minuten-Entitäten und gültige Grenzen erforderlich.",
-      "invalid_panel_user": "Keine gültige, eindeutige Nicht-Admin-Benutzer-ID."
+      "invalid_panel_user": "Keine gültige, eindeutige Nicht-Admin-Benutzer-ID.",
+      "invalid_guardians": "Ungültige Benutzer-ID oder Konflikt mit einem Kinderkonto."
     },
     "abort": {
       "single_instance_allowed": "Nur eine Familieninstanz ist erlaubt.",
@@ -652,8 +663,8 @@
           "description": "Leistungsart"
         },
         "grade": {
-          "name": "Ist-Note",
-          "description": "Ist-Note"
+          "name": "Bewertung",
+          "description": "Note 1–6 mit Dezimalstellen oder +/−, alternativ Punkte 0–100."
         },
         "weight": {
           "name": "Gewichtung",
@@ -666,6 +677,10 @@
         "exam": {
           "name": "Zugehörige Prüfung",
           "description": "Zugehörige Prüfung"
+        },
+        "scale": {
+          "name": "Bewertungssystem",
+          "description": "grade = Note (Standard), points = Punkte; Schulschlüssel wird angewandt."
         }
       }
     },
@@ -690,8 +705,8 @@
           "description": "Leistungsart"
         },
         "grade": {
-          "name": "Ist-Note",
-          "description": "Ist-Note"
+          "name": "Bewertung",
+          "description": "Note 1–6 mit Dezimalstellen oder +/−, alternativ Punkte 0–100."
         },
         "weight": {
           "name": "Gewichtung",
@@ -708,6 +723,10 @@
         "grade_id": {
           "name": "Noten-ID",
           "description": "Noten-ID"
+        },
+        "scale": {
+          "name": "Bewertungssystem",
+          "description": "grade = Note (Standard), points = Punkte; Schulschlüssel wird angewandt."
         }
       }
     },

@@ -1,7 +1,8 @@
 """Grade obligations derived from actual, exam-linked preparation evidence."""
 from datetime import timedelta
 from .fulfillment import data_for, options
-from .grades.book import new_book, put_grade, numeric, subject_key
+from .grades.book import new_book, put_grade, subject_key
+from .grades.scales import for_subject, same_input, number
 from .models import digest
 
 
@@ -23,7 +24,7 @@ def synchronize(profile,state,today):
     return changed
 
 
-def act(profile,state,key,action,grade,today,is_admin):
+def act(profile,state,key,action,grade,today,is_admin,*,config=None,scale="grade"):
     row=data_for(state,today)['grades'][key]
     if action!='report_grade' and not is_admin:
         raise PermissionError('Parent only')
@@ -33,21 +34,32 @@ def act(profile,state,key,action,grade,today,is_admin):
         row['status']='waiting'
         row.pop('due',None)
         row.pop('grade',None)
+        row.pop('assessment',None)
     elif action=='grade_excluded':
         row['status']='excluded'
         row.pop('due',None)
         row.pop('grade',None)
+        row.pop('assessment',None)
     elif action=='grade_returned':
         row.setdefault('due',(today+timedelta(days=options(profile)['grade_grace_days'])).isoformat())
         row['status']='reported' if row.get('grade') is not None else 'returned'
     elif action=='report_grade':
         if row['status'] not in ('waiting','returned','reported'):
             raise ValueError('Invalid grade status')
-        row['grade']=numeric(grade,1,6)
+        existing=row.get('assessment')
+        evaluated=(existing if same_input(existing,grade,scale) else
+                   for_subject(config or {},profile,row['subject'],grade,scale))
+        row.update(grade=evaluated['grade'],assessment=evaluated)
         # Only a parent establishes return and the grace deadline.
         row['status']='reported'
     elif action=='confirm_grade':
-        value=numeric(row.get('grade') if grade is None else grade,1,6)
+        existing=row.get('assessment')
+        if existing and (grade is None or same_input(existing,grade,scale)):
+            evaluated=existing
+        else:
+            evaluated=for_subject(config or {},profile,row['subject'],row.get('grade') if grade is None else grade,
+                                  'grade' if grade is None else scale)
+        value=evaluated['grade']
         book=state.setdefault('grade_book',new_book())
         # Reuse an unambiguous, already entered identical exam grade. Never
         # silently overwrite a manual entry or create an ambiguous duplicate.
@@ -56,12 +68,19 @@ def act(profile,state,key,action,grade,today,is_admin):
         if matches:
             if len(matches)!=1 or matches[0][1]['grade']!=value:
                 raise ValueError('Existing exam grade needs parent reconciliation')
+            previous=matches[0][1].get('assessment',{})
+            if previous.get('scale','grade')!=evaluated['scale']:
+                raise ValueError('Existing exam assessment scale needs parent reconciliation')
+            if (previous.get('scale')=='points' and evaluated['scale']=='points'
+                    and number(previous['original'],0,100)!=number(evaluated['original'],0,100)):
+                raise ValueError('Existing exam points need parent reconciliation')
             grade_id=matches[0][0]
         else:
             grade_id=put_grade(book,{'subject':row['subject'],'date':row['exam_date'],'kind':'exam',
-                                     'grade':value,'exam':row['exam_key']},today)
+                                     'grade':evaluated['original'],'scale':evaluated['scale'],'exam':row['exam_key']},
+                               today,evaluated=evaluated)
         row.setdefault('due',(today+timedelta(days=options(profile)['grade_grace_days'])).isoformat())
-        row.update(status='confirmed',grade=value,confirmed=today.isoformat(),grade_id=grade_id)
+        row.update(status='confirmed',grade=value,assessment=evaluated,confirmed=today.isoformat(),grade_id=grade_id)
         exam=next((x for x in state.get('journal',{}).get('exams',{}).values()
                    if x.get('exam_key')==row['exam_key'] and x.get('scope')==row['scope']),None)
         if exam is not None:

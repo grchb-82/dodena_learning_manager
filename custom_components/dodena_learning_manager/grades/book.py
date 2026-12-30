@@ -3,6 +3,7 @@ from datetime import date
 from math import isfinite
 import re
 from uuid import uuid4
+from .scales import assessment, same_input
 
 KINDS = {"exam": 2.0, "test": 1.0, "oral": 1.0, "presentation": 1.0,
          "practical": 1.0, "other": 1.0}
@@ -41,7 +42,7 @@ def new_book():
     return {"grades": {}, "targets": {}, "weights": {}}
 
 
-def put_grade(book, data, today, grade_id=None):
+def put_grade(book, data, today, grade_id=None, *, evaluated=None):
     subject = subject_key(data["subject"])
     when = date.fromisoformat(data["date"])
     if when > today or when.year < 1900:
@@ -57,8 +58,14 @@ def put_grade(book, data, today, grade_id=None):
     if not isinstance(note, str) or len(note) > 500 or not isinstance(exam, str) or len(exam) > 240:
         raise ValueError("Invalid grade details")
     weight = data.get("weight")
+    old=book["grades"].get(key,{})
+    scale=data.get("scale","grade")
+    existing=old.get("assessment")
+    if old.get("subject")==subject and same_input(existing,data["grade"],scale):
+        evaluated=existing
+    evaluated=evaluated or assessment(data["grade"],scale)
     book["grades"][key] = {"subject": subject, "date": when.isoformat(),
-                            "kind": kind, "grade": numeric(data["grade"], 1, 6),
+                            "kind": kind, "grade": evaluated["grade"], "assessment":evaluated,
                             "weight": None if weight is None else numeric(weight, 0.1, 100),
                             "note": note, "exam": exam}
     return key
@@ -75,7 +82,7 @@ def average(book, rows):
     return sum(row["grade"] * weight_for(book, row) for row in rows) / total if total else None
 
 
-def summary(book, today, year=None, half=None):
+def summary(book, today, year=None, half=None, *, rounded=True):
     year = year or period(today)[0]
     groups = {}
     for row in book["grades"].values():
@@ -85,15 +92,17 @@ def summary(book, today, year=None, half=None):
             continue
         groups.setdefault(row["subject"], []).append(row)
     subjects = {}
+    means = []
     for subject in sorted(groups.keys() | book["targets"].keys()):
         rows = groups.get(subject, [])
         mean = average(book, rows)
+        if mean is not None:
+            means.append(mean)
         months = sorted({row["date"][:7] for row in rows})
         trend = {month: round(average(book, [r for r in rows if r["date"][:7] <= month]), 2) for month in months}
-        subjects[subject] = {"average": round(mean, 2) if mean is not None else None,
+        subjects[subject] = {"average": (round(mean, 2) if rounded else mean) if mean is not None else None,
                              "target": book["targets"].get(subject), "count": len(rows),
                              "trend": trend}
-    means = [v["average"] for v in subjects.values() if v["average"] is not None]
     return {"school_year": year, "half": half, "subjects": subjects,
             "average": round(sum(means) / len(means), 2) if means else None}
 
@@ -109,7 +118,7 @@ def match_subject(title, subjects):
 
 
 def prioritize(candidates, book, today):
-    subjects = summary(book, today)["subjects"]
+    subjects = summary(book, today, rounded=False)["subjects"]
     def key(candidate):
         exam, _ = candidate
         days = (exam.start.date() - today).days

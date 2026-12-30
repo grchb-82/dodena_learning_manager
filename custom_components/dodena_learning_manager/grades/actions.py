@@ -9,11 +9,14 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 from ..const import DOMAIN
 from .book import KINDS, new_book, numeric, put_grade, subject_key, summary, match_subject, period
+from .scales import for_subject
+from ..access import can_manage
 from ..models import exam_events
 
 BASE = {vol.Required("child"): str}
 FIELDS = {vol.Required("subject"): str, vol.Required("date"): str,
           vol.Required("kind"): vol.In(KINDS), vol.Required("grade"): object,
+          vol.Optional("scale"): vol.In(("grade","points")),
           vol.Optional("weight"): object, vol.Optional("note", default=""): str,
           vol.Optional("exam", default=""): str}
 SCHEMAS = {
@@ -26,11 +29,14 @@ SCHEMAS = {
 }
 
 
-async def execute(manager, action, data):
+async def execute(manager, action, data, *, panel_user=None):
     async with manager.lock:
         if manager.stopping:
             raise ServiceValidationError("Learning Manager is reloading")
-        matches = [p for p in manager.config["children"] if data["child"] in (p["id"], p["name"])]
+        if panel_user is not None and not can_manage(manager,panel_user):
+            raise PermissionError("Guardian required")
+        matches = [p for p in manager.config["children"] if
+                   (data["child"]==p["id"] if panel_user is not None else data["child"] in (p["id"], p["name"]))]
         if len(matches) != 1:
             raise ServiceValidationError("Unknown or ambiguous child")
         state = manager.store.child(matches[0])
@@ -50,7 +56,8 @@ async def execute(manager, action, data):
                 return result
             result = {}
             if action in ("add_grade", "update_grade"):
-                result["grade_id"] = put_grade(book, data, today, data.get("grade_id"))
+                evaluated=for_subject(manager.config,matches[0],data["subject"],data["grade"],data.get("scale","grade"))
+                result["grade_id"] = put_grade(book, data, today, data.get("grade_id"),evaluated=evaluated)
                 row = book["grades"][result["grade_id"]]
                 if action == "add_grade" and row["kind"] == "exam" and not row["exam"]:
                     await match_exam(manager, matches[0], row)
@@ -58,11 +65,14 @@ async def execute(manager, action, data):
                 del book["grades"][data["grade_id"]]
             elif action == "set_target":
                 key = subject_key(data["subject"])
-                target = numeric(data["target"], 0, 6)
-                if target == 0:
+                try:
+                    reset = numeric(data["target"], 0, 6) == 0
+                except ValueError:
+                    reset = False
+                if reset:
                     book["targets"].pop(key, None)
                 else:
-                    book["targets"][key] = numeric(target, 1, 6)
+                    book["targets"][key] = for_subject(manager.config,matches[0],key,data["target"])["grade"]
             elif action == "set_weight":
                 key = subject_key(data["subject"])
                 value = numeric(data["weight"], 0, 100)

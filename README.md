@@ -6,7 +6,7 @@ Local, rule-based learning planning for Home Assistant. The integration uses exi
 
 Target platform: Home Assistant Core 2025.12 or newer. Install the WebUntis and/or Schulmanager Online integrations and configure a writable personal To-do list for each child. Local To-do is a suitable choice.
 
-**HACS:** Upload this repository's contents to your own GitHub repository, create release `v0.2.1`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
+**HACS:** Upload this repository's contents to your own GitHub repository, create release `v1.0.0`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
 
 **Manual installation:** Copy `custom_components/dodena_learning_manager` to the Home Assistant configuration directory under `custom_components/`, then restart.
 
@@ -154,11 +154,49 @@ Retained tasks from temporarily missing exams or unconfirmed previous-phase dele
 
 ## Grade book
 
-Open **Settings → Devices & services → DODENA MATHEMARCH → Configure → Manage grades**, select a child, then add, edit or delete grades, set a target, configure a subject's weighting or open the grade summary for a school year or half. The grade scale is 1–6, including decimal values (comma or period). The grade date cannot be in the future. Enter the exam title manually or leave it empty; a new classwork grade is linked to a unique same-day matching exam when available. Otherwise the grade is saved without a link. Other assessment types do not require a calendar entry.
+Open **Settings → Devices & services → DODENA MATHEMARCH → Configure → Manage grades**, select a child, then add, edit or delete grades, set a target, configure a subject's weighting or open the grade summary for a school year or half. The same grade book is available in **MATHEMARCH → Grades** to administrators and assigned guardians. Learners can read their own grades. Choose grades (1–6, decimal comma/period and +/−) or points (0–100) explicitly. The grade date cannot be in the future. Enter the exam title manually or leave it empty; a new classwork grade is linked to a unique same-day matching exam when available. Otherwise the grade is saved without a link. Other assessment types do not require a calendar entry.
 
 Default classwork weight is 2; tests, oral work, presentations, practical work and other grades default to 1. Set a per-subject/per-type weight, or override the weight on an individual grade. A weight of 0 resets a subject/type override; target 0 removes the target. Existing grades without an individual override use the current subject/type weight. Averages are weighted per subject; the overall mean gives each graded subject equal weight. These values are estimates, not official report-card grades.
 
 School periods use fixed defaults: September 1 starts the school year, February 1 starts its second half. Historical grades remain accessible by school year and half. Monthly trends are cumulative weighted subject averages. Target grades and weights apply across years. Known subject abbreviations are normalized; ambiguous exam titles do not receive a grade-based priority adjustment. When enabled in the profile, grades influence priority within exam urgency bands, never increase the daily budget or supersede an exam tomorrow. Without a target, grades worse than 3 receive additional priority. Changes take effect during the next scheduled planning pass.
+
+### School-specific assessment rules
+
+Open **MATHEMARCH → Settings → Assessment system of the school** (German:
+**Einstellungen → Bewertungssystem der Schule**). Assign the actual school
+name to each child; the same name (case-insensitive) shares a single rule.
+New community-school assignments default to points, other schools to grades.
+Unassigned profiles use traditional grades and the standard IHK points table
+when points are selected. Choose the school's default scale and, if required,
+adjust the sign offset (default ±0.3). For example, 2+ = 1.7 and 2− = 2.3;
+decimal grades such as 2,45 retain their precision. Values are bounded to 1–6.
+
+The default points conversion uses the published [IHK examination grading
+key](https://www.ihk.de/heilbronn-franken/produktmarken/bildung/pruefung/notenschluessel-pruefungen-4810540)
+with tenth-grade values for integer scores. Examples: 100 → 1.0, 92 → 1.4,
+85 → 2.0, 70 → 3.2 and 50 → 4.4. Fractional point scores interpolate
+between adjacent integer results; this interpolation is a MATHEMARCH convention.
+A school may instead enter custom minimum-score bands, one per line,
+e.g. `90=1`, `75=2`, `60=3`, `45=4`, `20=5`, `0=6`.
+Bands must cover zero and preserve the better-grade/higher-points ordering.
+Leaving the list empty selects IHK. Choose the appropriate school-specific
+key instead if the actual school uses different boundaries.
+
+Optional advanced subject/level rules are a JSON list, e.g.
+`[{"subject":"Mathe","level":"E","scale":"points","trend_step":0.25}]`.
+A rule can contain subject, level (G/M/E), scale, trend_step and point_bands;
+a subject or level is required. Subject+level overrides subject, which overrides
+level, which overrides school defaults. Custom bands are arrays of
+`[minimum_points, grade]` pairs. Grade reports default to the applicable rule;
+for manual grade entries select the scale explicitly.
+
+The original input, scale, normalized grade and grading rule are stored with
+each new assessment. Historical grade values are not automatically recalculated
+when a school changes its key. Weighted averages and trends, target comparisons
+and optional grade-based prioritization use the normalized value, not raw
+points. Confirming a grade report keeps its original assessment; conflicting
+existing exam grades must be reconciled instead of silently overwritten. Only
+the completion of grade reporting, not the result, affects screen-time fulfillment.
 
 ### Entities and actions
 
@@ -166,7 +204,7 @@ Each child has a device and a learning-budget sensor (minutes, age band, and whe
 
 | Action | Fields |
 |---|---|
-| `dodena_learning_manager.add_grade` | child, subject, date, kind, grade; optional weight, exam, note |
+| `dodena_learning_manager.add_grade` | child, subject, date, kind, grade; optional scale, weight, exam, note |
 | `dodena_learning_manager.update_grade` | same fields plus grade_id (replaces the full record) |
 | `dodena_learning_manager.delete_grade` | child, grade_id |
 | `dodena_learning_manager.set_target` | child, subject, target |
@@ -185,7 +223,7 @@ data:
   grade: "2,5"
 ```
 
-All grade actions are admin-only (trusted HA system automations can also call them). Do not expose grade-entry scripts to untrusted users. Individual notes and grades remain in private local integration storage, not sensor attributes. Action data and enabled sensors may still appear in HA logs, traces or history depending on configuration. Removing a child retains its local ledger and grade history; uninstalling the integration removes the private store. Back up HA before an upgrade.
+Native Home Assistant grade actions are admin-only (trusted HA system automations can also call them). For points, pass `scale: points`; an omitted scale means traditional grades. Assigned guardians use the authenticated MATHEMARCH panel instead of native actions. Do not expose grade-entry scripts to untrusted users. Individual notes and grades remain in private local integration storage, not sensor attributes. Action data and enabled sensors may still appear in HA logs, traces or history depending on configuration. Removing a child retains its local ledger and grade history; uninstalling the integration removes the private store. Back up HA before an upgrade.
 
 ## Branding
 
@@ -296,7 +334,7 @@ data:
   questions: 5
 ```
 
-Omit `exam_id` for independent subject study without a specific exam; it still contributes to today's workload. Omit scores and use `answer: secure`, `practice`, `help` or `unknown` as appropriate. `confidence` is a subjective estimate, `self_check` a learner-reported check and `external_check` an administrator-reported external check. Optional `activity_id` beginning with `manual_` is an idempotency key. `update_study` replaces the manual entry using the same fields and its ID; `delete_study` removes a manual entry, not a school or managed task. The `log_own_study` action permits authenticated learners to record their own study only if the selected child's verified Companion App registration belongs to that unique Home Assistant user; it cannot report external checks or read other children's journals. A dashboard form can call that action with the authenticated user's context; this release does not install a custom frontend.
+Omit `exam_id` for independent subject study without a specific exam; it still contributes to today's workload. Omit scores and use `answer: secure`, `practice`, `help` or `unknown` as appropriate. `confidence` is a subjective estimate, `self_check` a learner-reported check and `external_check` an administrator-reported external check. Optional `activity_id` beginning with `manual_` is an idempotency key. `update_study` replaces the manual entry using the same fields and its ID; `delete_study` removes a manual entry, not a school or managed task. The `log_own_study` action permits authenticated learners to record their own study only if the selected child's verified Companion App registration belongs to that unique Home Assistant user; it cannot report external checks or read other children's journals. A dashboard form can call that action with the authenticated user's context; the MATHEMARCH sidebar also provides learner entry.
 
 From v0.1.7.1, corrections and deletions of manually recorded activities are reflected in the daily workload and session counts on the next planning or progress reconciliation. Previously charged entries for another date are removed from today’s allowance. Correcting a journal entry does not automatically create replacement assignments. Managed task effort already observed today is still reserved to protect against over-allocation.
 
@@ -334,13 +372,21 @@ Confirmed managed tasks with retained ownership records are migrated during norm
 Open **MATHEMARCH** in the Home Assistant sidebar (path `/dodena_mathemarch`).
 The panel contains a family overview, daily plan, searchable learning journal by
 subject and exam, exam progress with target/actual history, and weekly screen time.
-Administrators see all profiles, can manage journal topics, delete manual entries,
-and explicitly link individual phase6 activities to an exam and topic. A learner
-can see only their own profile and register their own learning activities. In
-**Options → Sidebar access**, assign the learner's HA user ID, or use an existing
-verified Mobile App user binding. An unassigned or ambiguously assigned
-non-administrator is denied access. This panel does not change Home Assistant's
-global permissions for other entities, dashboards or To-do lists.
+Administrators and explicitly assigned guardians see all profiles, manage
+learning topics and entries, link phase6 activities, review learning controls,
+manage grades and learning policies, and correct the previous week's configured
+screen-time transfer. In **Options → Guardians**, an administrator enters the
+active non-admin HA user IDs of guardians, separated by commas or newlines.
+Remove an ID to revoke the family role. Do not assign a child's account to
+this role; a conflicting learner/guardian binding does not grant family access.
+Technical configuration (user mappings, source entities, notification destinations
+and Family Link destinations) remains administrator-only.
+
+A learner can see only their own profile and register their own learning
+activities. In **Options → Sidebar access**, assign the learner's HA user ID,
+or use an existing verified Mobile App user binding. An unassigned or ambiguously
+assigned non-administrator is denied access. The panel does not change Home
+Assistant's global permissions for other entities, dashboards or To-do lists.
 
 ### Homework copy deadlines
 
@@ -401,7 +447,7 @@ same target is not blindly overwritten after an ambiguous response. Each new
 receipt records the calculation model and timestamp of the first attempt.
 Previously attempted values are not extended automatically after a model
 change, nor when a legacy receipt has no recorded model. Confirmation may be
-observed later. An administrator can explicitly recalculate and replace
+observed later. An administrator or assigned guardian can explicitly recalculate and replace
 confirmed limits for the current previous week as described below. Seven distinct remote calls cannot be atomic; inspect
 the sidebar for individual confirmation status. A missed Monday does not
 cause a later automatic adjustment. No phase6 data is sent to Family Link;
@@ -417,7 +463,7 @@ local journal remain associated.
 
 The MATHEMARCH sidebar contains an individual seven-day forecast, learning
 tasks, journal, grade reporting, weekly fulfillment and screen-time status.
-Administrators additionally manage parent checks and settings. The forecast
+Administrators and assigned guardians additionally manage parent checks and learning settings. The forecast
 is not an assignment and does not create remote tasks. Learners can complete
 their confirmed own preparation tasks, optionally with a persistent
 start/pause/resume timer. Only uniquely identified personal homework copies
@@ -455,7 +501,7 @@ samples alone do not block the calculation; explicit parent reviews still
 affect the evidence. On Monday from 05:00 local time, the weekly result is
 transferred automatically if the required data and targets are valid.
 The integration does not make a new automatic weekly adjustment outside Monday.
-An administrator may explicitly correct the previous week on another day.
+An administrator or assigned guardian may explicitly correct the previous week on another day.
 Only free screen-time number entities explicitly selected by the administrator
 are changed. Prior to activation, configure and verify the seven targets.
 The existing phase6-only model is the default.
@@ -493,8 +539,8 @@ and other excused dates exclude learning obligations and suppress new learning
 assignments on those days.
 
 The weekly fulfillment sensor is disabled by default, like other sensitive
-individual progress sensors. A non-admin sidebar user receives only their
-uniquely assigned profile through the authenticated MATHEMARCH API. This is
+individual progress sensors. An authenticated learner receives only their
+uniquely assigned profile; assigned guardians receive the family view. This is
 not general HA-wide entity access isolation: use appropriate HA user/device
 permissions and avoid exposing other children's entities in dashboards.
 Data sources, user mappings and notification destinations remain configurable
@@ -502,9 +548,21 @@ in the native integration options; the sidebar exposes the learning, grade,
 notification and screen-time policy settings.
 
 
+### Learning control history
+
+The **Learning controls** tab separates open samples from completed samples.
+A completed sample is archived independently of the mutable learning task,
+including its title, decision, mastery observation, comment, reviewer and
+timestamp. It stays visible after task changes and normal fulfillment pruning.
+Existing resolved samples still present in storage appear in the history;
+unknown historical reviewers or times are not invented. Samples already
+deleted before upgrading cannot be recovered. The history is available only
+to administrators and assigned guardians within MATHEMARCH. Historical
+decisions are records of the review, not additional screen-time penalties.
+
 ### Correct the previous week's screen time
 
-In the **Screen time** sidebar, administrators can select one or more previous
+In the **Screen time** sidebar, administrators and assigned guardians can select one or more previous
 Monday–Sunday dates to exclude for the selected learner, then select
 **Recalculate and transfer**. Use this for a blocked day, travel, a vacation,
 or another deliberate exemption. The selection applies only to that

@@ -141,9 +141,38 @@ class ExternalOptionsMixin:
             valid = not ident
             if re.fullmatch(r'[a-f0-9]{32}',ident):
                 user = await self.hass.auth.async_get_user(ident)
-                valid = bool(user and user.is_active and not user.is_admin and not any(p['id']!=profile['id'] and p.get('panel_user')==ident for p in self._data['children']))
+                valid = bool(user and user.is_active and not user.is_admin
+                             and ident not in self._data.get('guardian_users',[])
+                             and not any(p['id']!=profile['id'] and p.get('panel_user')==ident for p in self._data['children']))
             if valid:
                 profile['panel_user'] = ident
                 return self._finish_external()
             errors['base'] = 'invalid_panel_user'
         return self.async_show_form(step_id='panel_user',data_schema=vol.Schema({_optional('user_id',profile.get('panel_user','')):str}),errors=errors)
+
+
+    async def async_step_guardians(self,user_input=None):
+        """Only native, administrator-owned options can grant guardian access."""
+        errors={}
+        old=self._data.get('guardian_users',[])
+        if user_input is not None:
+            raw=user_input.get('user_ids','')
+            ids=list(dict.fromkeys(i.strip().lower() for i in re.split(r'[,\n]',raw) if i.strip())) if isinstance(raw,str) and len(raw)<=4096 else []
+            valid=isinstance(raw,str) and len(raw)<=4096 and len(ids)<=30 and all(re.fullmatch(r'[a-f0-9]{32}',ident) for ident in ids)
+            manager=getattr(self.config_entry,'runtime_data',None)
+            if valid and manager is not None:
+                from .access import child_user_ids
+                valid=not (set(ids)&child_user_ids(manager))
+            if valid:
+                for ident in ids:
+                    user=await self.hass.auth.async_get_user(ident)
+                    if not user or not user.is_active or user.is_admin or getattr(user,'system_generated',False):
+                        valid=False
+                        break
+            if valid and not any(p.get('panel_user') in ids or p.get('feedback_user') in ids for p in self._data['children']):
+                self._data['guardian_users']=ids
+                return self._finish_external()
+            errors['base']='invalid_guardians'
+            old=ids
+        return self.async_show_form(step_id='guardians',data_schema=vol.Schema({
+            _optional('user_ids',', '.join(old)):str}),errors=errors)

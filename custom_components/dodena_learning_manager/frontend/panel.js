@@ -74,7 +74,15 @@ const style = `
 const WEEKDAYS = {
   monday:'Montag',tuesday:'Dienstag',wednesday:'Mittwoch',thursday:'Donnerstag',friday:'Freitag',saturday:'Samstag',sunday:'Sonntag'
 };
-const SETTINGS_ACTIONS=new Set(['save_settings','save_screen','save_notifications','save_signal','save_signal_parents']);
+const SETTINGS_ACTIONS=new Set(['save_settings','save_screen','save_notifications','save_signal','save_signal_parents','assign_grading_school','save_grading_policy']);
+const canManage=d=>Boolean(d.can_manage??d.admin);
+const SCALE_OPTIONS=[['grade','Schulnote (1–6, +/− oder Komma)'],['points','Punkte (0–100)']];
+const GRADE_KINDS=[['exam','Klassenarbeit'],['test','Test'],['oral','Mündlich'],['presentation','Referat'],['practical','Praktisch'],['other','Sonstiges']];
+function gradeText(row){
+  const a=row.assessment;
+  const normalized=Number(row.grade).toLocaleString('de-DE',{maximumFractionDigits:4});
+  return a?(a.scale==='points'?a.original+' Punkte · Note '+normalized:a.original+' · Rechenwert '+normalized):normalized;
+}
 const PARTS={learning:'Prüfungsvorbereitung',homework:'Hausaufgaben',phase6:'phase6',grades:'Notenrückmeldung'};
 const STATUS={open:'Offen',completed:'Erledigt',late:'Verspätet / offen',unknown:'Unklar',excused:'Entschuldigt',waiting:'Noch nicht zurückgegeben',returned:'Rückmeldung fällig',reported:'Gemeldet – Bestätigung offen',confirmed:'Bestätigt',excluded:'Nicht relevant'};
 const REVIEW=[['confirmed','Erledigt'],['partial','Teilweise erledigt'],['not_done','Nicht erledigt'],['excused','Entschuldigt'],['unclear','Unklar']];
@@ -169,6 +177,10 @@ class MathemarchPanel extends HTMLElement {
     });
     this.tab='Übersicht';
     this.offset=0;
+    this.checkOffset=0;
+    this.gradeOffset=0;
+    this.schoolYear='';
+    this.gradeEdit=null;
     this.exam='';
     this.subject='';
     this.generation=0;
@@ -188,6 +200,7 @@ class MathemarchPanel extends HTMLElement {
       this.exam='';
       this.subject='';
       this.offset=0;
+      this.checkOffset=0;this.gradeOffset=0;this.schoolYear='';this.gradeEdit=null;
       this.busy=false;
       this.error='';
     }
@@ -292,10 +305,15 @@ class MathemarchPanel extends HTMLElement {
         }),...(this.subject?{
           subject:this.subject
         }:{
-        }),offset:this.offset
+        }),offset:this.offset,check_offset:this.checkOffset,grade_offset:this.gradeOffset,
+        ...(this.schoolYear?{school_year:this.schoolYear}:{})
       },generation,this.committedSettings.size>0);
       if(generation!==this.generation||!this.isConnected)return;
-      if(!data.admin||(this.child&&data.child_id!==this.child))this.clearSettingsState();
+      if(!canManage(data)||(this.child&&data.child_id!==this.child))this.clearSettingsState();
+      if(this.data?.settings?.grading_school!==data.settings?.grading_school){
+        delete this.settingsDrafts.save_grading_policy;
+        delete this.settingsStatus.save_grading_policy;
+      }
       this.data=data;
       this.child=data.child_id;
       for(const action of this.committedSettings){
@@ -340,6 +358,7 @@ class MathemarchPanel extends HTMLElement {
       });
       if(generation!==this.generation||!this.isConnected)return;
       if(action==='log_study')this.pendingLog=null;
+      if(['add_grade','update_grade','delete_grade'].includes(action))this.gradeEdit=null;
       if(action==='recalculate_week'){
         const detail=(result.blockers||[]).join(' ');
         this.notice=result.status==='applied'
@@ -409,11 +428,12 @@ class MathemarchPanel extends HTMLElement {
       this.exam='';
       this.subject='';
       this.offset=0;
+      this.checkOffset=0;this.gradeOffset=0;this.schoolYear='';this.gradeEdit=null;
       this.data=null;
       this.load();
     });
     childSelection.disabled=this.busy;
-    const tabs=['Übersicht','Lernplanung','Wochenplan','Lernjournal','Prüfungen','Noten','Bildschirmzeit',...(data.admin?['Lernkontrollen','Einstellungen']:[])];
+    const tabs=['Übersicht','Lernplanung','Wochenplan','Lernjournal','Prüfungen','Noten','Bildschirmzeit',...(canManage(data)?['Lernkontrollen','Einstellungen']:[])];
     if(!tabs.includes(this.tab))this.tab='Übersicht';
     const nav=el('nav','nav');
     nav.setAttribute('aria-label','MATHEMARCH Bereiche');
@@ -549,14 +569,14 @@ class MathemarchPanel extends HTMLElement {
     for(const r of j.activities||[]){
       if(this.subject&&r.subject!==this.subject)continue;
       const row=line(`${r.subject||'Lernen'} · ${r.title||METHODS[r.method]||''}`,`${r.completed_on} · ${minute(r.minutes)} · ${r.source==='phase6'?'phase6':r.source==='manual'?'Manuell':'Lernaufgabe'}${r.status==='reopened'?' · zurückgenommen':''}`);
-      if(d.admin&&r.source==='manual'){
+      if(canManage(d)&&r.source==='manual'){
         add(row,button('Löschen',()=>{
           if(confirm('Manuellen Eintrag löschen?'))this.action('delete_study',{
             activity_id:r.activity_id
           });
         }));
       }
-      if(d.admin&&r.source==='phase6'&&r.status==='completed'&&r.mapped_subject){
+      if(canManage(d)&&r.source==='phase6'&&r.status==='completed'&&r.mapped_subject){
         const controls=el('div','controls');
         const idx=j.exam_index||[];
         const ex=select([['','Nicht zuordnen'],...idx.map(x=>[x.id,`${x.subject} · ${x.date}`])],'');
@@ -633,6 +653,7 @@ class MathemarchPanel extends HTMLElement {
       const p=e.latest_progress||{
       };
       add(c,progressRow('Ist',p.progress),progressRow('Soll',p.target,true),el('div','muted',e.archived?'Archiviert':`${p.closed_goals??'—'} Ziele abgeschlossen`));
+      if(e.grade?.grade!=null)c.append(line('Bewertung',gradeText(e.grade)));
       for(const g of p.goals||[])c.append(line(g.goal,g.closed?'Abgeschlossen':g.state||'Offen'));
       const h=Object.entries(e.history||{
       }).sort((a,b)=>a[0].localeCompare(b[0]));
@@ -661,7 +682,7 @@ class MathemarchPanel extends HTMLElement {
         }
         c.append(add(el('div','tablewrap'),table));
       }
-      if(d.admin&&!e.archived){
+      if(canManage(d)&&!e.archived){
         const box=el('textarea');
         box.value=(e.topics||[]).join('\n');
         box.rows=4;
@@ -691,17 +712,19 @@ class MathemarchPanel extends HTMLElement {
   }
   grades(root,d){
     const c=card('Rückmeldung zu vorbereiteten Prüfungen');
-    c.append(empty('Die Rückmeldung zählt – nicht die Höhe der Note. Eltern bestätigen die Eintragung.'));
+    c.append(empty('Die Rückmeldung zählt – nicht die Höhe der Note. Erziehungsberechtigte bestätigen die Eintragung.'));
     for(const row of d.fulfillment?.grades||[]){
       const item=card(row.subject+' · '+row.exam_date);
       add(item,line(STATUS[row.status]||row.status,row.due?'Frist: '+row.due:null));
-      if(row.grade!=null)item.append(line('Note',String(row.grade)));
+      if(row.grade!=null)item.append(line('Bewertung',gradeText(row)));
       if(!['confirmed','excluded'].includes(row.status)){
-        const grade=numericInput(row.grade??'',1,6,.1);
-        const tools=add(el('div','controls'),label('Note (1–6)',grade),
-          button('Note melden',()=>this.action('report_grade',{id:row.id,grade:Number(grade.value)})));
-        if(d.admin)add(tools,
-          button('Bestätigen',()=>this.action('confirm_grade',{id:row.id,grade:Number(grade.value)}),'primary'),
+        const grade=input('text',row.assessment?.original??row.grade??'','z. B. 2+, 2,5 oder 85');
+        grade.maxLength=32;
+        const scale=select(SCALE_OPTIONS,row.assessment?.scale??(row.grade!=null?'grade':row.scale??'grade'));
+        const tools=add(el('div','controls'),label('Bewertungssystem',scale),label('Bewertung',grade),
+          button('Note melden',()=>this.action('report_grade',{id:row.id,grade:grade.value,scale:scale.value})));
+        if(canManage(d))add(tools,
+          button('Bestätigen',()=>this.action('confirm_grade',{id:row.id,...(grade.value.trim()?{grade:grade.value,scale:scale.value}:{})}),'primary'),
           button('Zurückgegeben',()=>this.action('grade_returned',{id:row.id})),
           button('Noch nicht zurück',()=>this.action('grade_waiting',{id:row.id})),
           button('Nicht benotet',()=>this.action('grade_excluded',{id:row.id})));
@@ -711,6 +734,70 @@ class MathemarchPanel extends HTMLElement {
     }
     if(!d.fulfillment?.grades?.length)c.append(empty('Keine Notenrückmeldungen offen oder erfasst.'));
     root.append(c);
+    if(d.grade_book)this.gradeBook(root,d);
+  }
+  gradeBook(root,d){
+    const b=d.grade_book,c=card('Notenbuch');
+    const year=select((b.years||[]).map(y=>[y,y]),b.school_year,v=>{
+      this.schoolYear=v;this.gradeOffset=0;this.gradeEdit=null;this.load();
+    });
+    add(c,label('Schuljahr',year),line('Durchschnitt',b.average==null?'—':String(b.average)));
+    for(const [subject,info] of Object.entries(b.subjects||{})){
+      const trend=Object.entries(info.trend||{}).map(([m,v])=>m+': '+v).join(' · ');
+      c.append(line(subject,'Ø '+(info.average??'—')+' · Ziel '+(info.target??'—')+' · '+info.count+' Bewertung(en)'+(trend?' · '+trend:'')));
+    }
+    if(canManage(d)){
+      const targetSubject=input('text','','Fach'),target=input('text','','z. B. 2+; 0 entfernt');
+      const weightSubject=input('text','','Fach'),kind=select(GRADE_KINDS,'exam'),weight=input('text','','z. B. 2; 0 entfernt');
+      add(c,add(el('div','controls'),label('Fach',targetSubject),label('Zielnote',target),
+        button('Ziel speichern',()=>this.action('set_target',{subject:targetSubject.value,target:target.value}))),
+        add(el('div','controls'),label('Fach',weightSubject),label('Typ',kind),label('Gewichtung',weight),
+        button('Gewichtung speichern',()=>this.action('set_weight',{subject:weightSubject.value,kind:kind.value,weight:weight.value}))),
+        ...Object.entries(b.weights||{}).map(([s,w])=>line(s+' · Gewichtung',Object.entries(w).map(([k,v])=>k+': '+v).join(' · '))),
+        this.gradeEntryForm(d));
+    }
+    for(const row of b.entries||[]){
+      const item=card(row.subject+' · '+row.date);
+      add(item,line(GRADE_KINDS.find(([k])=>k===row.kind)?.[1]||row.kind,gradeText(row)),
+        row.weight!=null?line('Individuelles Gewicht',String(row.weight)):null,
+        row.assessment?.school?line('Schule / Niveau',row.assessment.school+' · '+row.assessment.level):null,
+        row.exam?line('Prüfung',row.exam):null,row.note?line('Bemerkung',row.note):null);
+      if(canManage(d)){
+        const confirm=toggle(false);
+        add(item,add(el('div','controls'),button('Bearbeiten',()=>{this.gradeEdit=row;this.render();}),
+          label('Löschen bestätigen',confirm),button('Löschen',()=>{if(confirm.checked)this.action('delete_grade',{grade_id:row.id});})));
+      }
+      c.append(item);
+    }
+    if(!b.entries?.length)c.append(empty('Keine Bewertungen in diesem Schuljahr.'));
+    if(b.count>100)c.append(this.pageControls(b.offset,b.count,v=>{this.gradeOffset=v;this.load();}));
+    root.append(c);
+  }
+  gradeEntryForm(d){
+    const row=this.gradeEdit||{};
+    const form=card(row.id?'Bewertung bearbeiten':'Bewertung hinzufügen');
+    const subject=input('text',row.subject||'','Fach');
+    const date=input('date',row.date||d.date);
+    const kind=select(GRADE_KINDS,row.kind||'exam');
+    const scope=select(SCALE_OPTIONS,row.assessment?.scale??(row.id?'grade':d.grading?.policy?.scale??'grade'));
+    const grade=input('text',row.assessment?.original??row.grade??'','z. B. 2− oder 85');
+    const weight=input('text',row.weight??'','Optional');
+    const exam=input('text',row.exam||'','Optional'),note=input('text',row.note||'','Optional');
+    add(form,add(el('div','controls'),label('Fach',subject),label('Datum',date),label('Typ',kind),
+      label('Bewertungssystem',scope),label('Bewertung',grade),label('Gewichtung',weight),label('Prüfung',exam),label('Bemerkung',note)),
+      button('Bewertung speichern',()=>this.action(row.id?'update_grade':'add_grade',{
+        ...(row.id?{grade_id:row.id}:{}),subject:subject.value,date:date.value,kind:kind.value,
+        grade:grade.value,scale:scope.value,...(weight.value.trim()?{weight:weight.value}:{}),exam:exam.value,note:note.value
+      }),'primary'),
+      row.id?button('Bearbeitung abbrechen',()=>{this.gradeEdit=null;this.render();}):null);
+    return form;
+  }
+  pageControls(offset,count,onPage){
+    const previous=button('Zurück',()=>onPage(Math.max(0,offset-100)));
+    previous.disabled=offset===0||this.busy;
+    const next=button('Weiter',()=>onPage(offset+100));
+    next.disabled=offset+100>=count||this.busy;
+    return add(el('div','controls'),previous,empty((offset+1)+'–'+Math.min(count,offset+100)+' / '+count),next);
   }
   reviewForm(row,sample){
     const result=select(REVIEW,'confirmed');
@@ -723,16 +810,28 @@ class MathemarchPanel extends HTMLElement {
         {id:row.id,result:result.value,reason:reason.value,...(sample?{mastery:mastery.value}:{})})));
   }
   controls(root,d){
-    if(!d.admin)return;
-    const c=card('Elternstichproben');
+    if(!canManage(d))return;
+    const c=card('Offene Lernkontrollen');
     const checks=d.fulfillment?.checks||[];
-    for(const row of checks){
+    for(const row of checks.filter(r=>r.status==='pending')){
       const item=card(row.title);
-      item.append(empty(row.requested+' · '+(row.status==='pending'?'Offene Kontrolle':STATUS[row.result]||row.result)));
-      if(row.status==='pending')item.append(this.reviewForm(row,true));
+      item.append(empty(row.requested+' · Offene Kontrolle'),this.reviewForm(row,true));
       c.append(item);
     }
-    if(!checks.length)c.append(empty('Noch keine Stichprobe ausgewählt.'));
+    if(!checks.some(r=>r.status==='pending'))c.append(empty('Keine offene Lernkontrolle.'));
+    const history=card('Abgeschlossene Lernkontrollen');
+    const completed=d.fulfillment?.check_history??checks.filter(r=>r.status==='resolved');
+    for(const row of completed){
+      const item=card(row.title);
+      add(item,line(REVIEW.find(([k])=>k===row.result)?.[1]||row.result,
+        (row.resolved_at?new Date(row.resolved_at).toLocaleString('de-DE'):row.date||'Datum nicht dokumentiert')),
+        line('Kontrolliert von',row.reviewer_name||'Nicht dokumentiert'),
+        line('Verständnis',({secure:'Sicher',practice:'Üben',help:'Hilfe nötig',unchecked:'Nicht geprüft'})[row.mastery]||'—'),
+        row.reason?line('Beobachtung',row.reason):null);
+      history.append(item);
+    }
+    if(!completed.length)history.append(empty('Noch keine abgeschlossene Lernkontrolle.'));
+    if(d.fulfillment?.check_count>100)history.append(this.pageControls(d.fulfillment.check_offset,d.fulfillment.check_count,v=>{this.checkOffset=v;this.load();}));
     const review=card('Aufgabennachweise überprüfen');
     for(const row of d.fulfillment?.rows||[]){
       const item=card(row.title);
@@ -741,7 +840,7 @@ class MathemarchPanel extends HTMLElement {
         row.review?empty('Elternbewertung: '+row.review.result+' · '+row.review.reason):null,this.reviewForm(row,false));
       review.append(item);
     }
-    add(root,c,review);
+    add(root,c,history,review);
   }
   screen(root,d){
     const s=d.screen_time;
@@ -784,7 +883,7 @@ class MathemarchPanel extends HTMLElement {
       c.append(add(el('div','tablewrap'),table));
     }
     add(root,c,overview);
-    if(d.admin&&s.review)this.weekReview(root,s);
+    if(canManage(d)&&s.review)this.weekReview(root,s);
   }
   weekReview(root,s){
     const review=s.review;
@@ -809,16 +908,19 @@ class MathemarchPanel extends HTMLElement {
     root.append(c);
   }
   settings(root,d){
-    if(!d.admin)return;
+    if(!canManage(d))return;
     const settings=d.settings||{};
-    const c=card('Datenquellen & Benutzer');
-    add(c,line('phase6',d.phase6_connected?'Verbunden':'Nicht verbunden'),empty('Schulquelle, Lernprofil, Home-Assistant-Benutzer und Push-Ziele in den Integrationsoptionen zuordnen.'));
-    const link=el('a','','Zu Geräte & Dienste');link.href='/config/integrations';c.append(link);root.append(c);
+    if(d.admin){
+      const c=card('Datenquellen & Benutzer');
+      add(c,line('phase6',d.phase6_connected?'Verbunden':'Nicht verbunden'),empty('Schulquelle, Lernprofil, HA-Benutzer, Erziehungsberechtigte und Push-Ziele in den Integrationsoptionen zuordnen.'));
+      const link=el('a','','Zu Geräte & Dienste');link.href='/config/integrations';c.append(link);root.append(c);
+    }
     if(!settings.advanced)return;
     this.learningSettings(root,settings);
-    this.screenSettings(root,settings);
+    this.gradingSettings(root,settings);
     this.notificationSettings(root,settings);
-    this.signalSettings(root,settings);
+    if(d.admin){this.screenSettings(root,settings);this.signalSettings(root,settings);}
+
   }
   learningSettings(root,settings){
     const cfg=settings.advanced,p=settings.profile;
@@ -829,21 +931,55 @@ class MathemarchPanel extends HTMLElement {
     const strategy=select([['flexible','Flexibel'],['strict','Strikt']],p.budget_strategy??'flexible');
     const rest=select([['auto','Automatisch'],['saturday','Samstag'],['sunday','Sonntag'],['none','Kein fester Ruhetag']],p.rest_day??'auto');
     const subjects=el('textarea');subjects.value=p.subject_levels_text||'';subjects.rows=3;
-    const adaptive=toggle(cfg.adaptive_budget),mode=select([['phase6','Nur phase6'],['combined','Gesamterfüllung (automatisch)']],cfg.mode);
+    const gradePlanning=toggle(p.grade_planning),adaptive=toggle(cfg.adaptive_budget),mode=select([['phase6','Nur phase6'],['combined','Gesamterfüllung (automatisch)']],cfg.mode);
     const weights={};
     const weightForm=el('div','controls');
     for(const [k,v] of Object.entries(cfg.weights)){weights[k]=numericInput(v,0,100);weightForm.append(label(PARTS[k]+' %',weights[k]));}
     const samples=numericInput(cfg.samples,0,5),remind=toggle(cfg.grade_reminders),child=numericInput(cfg.child_reminder_days,1,30),parent=numericInput(cfg.parent_reminder_days,1,60),grace=numericInput(cfg.grade_grace_days,1,30),report=toggle(cfg.weekly_report);
     const exceptions=el('textarea');exceptions.rows=3;exceptions.value=cfg.exceptions.map(x=>[x.start,x.end,x.kind].join(';')).join('\n');
-    this.trackSettings('save_settings',{school,level,year,override,strategy,rest,subjects,adaptive,mode,...weights,
+    this.trackSettings('save_settings',{school,level,year,override,strategy,rest,subjects,gradePlanning,adaptive,mode,...weights,
       samples,remind,child,parent,grace,report,exceptions});
-    add(c,add(el('div','controls'),label('Schulform',school),label('Niveau',level),label('Klasse (0 = automatisch)',year),label('Minuten-Vorgabe (0 = automatisch)',override),label('Budgetstrategie',strategy),label('Ruhetag',rest),label('Fachniveau (z. B. Mathe=E)',subjects),label('Automatisches Budget',adaptive),label('Bildschirmzeit-Modell',mode)),
+    add(c,add(el('div','controls'),label('Schulform',school),label('Niveau',level),label('Klasse (0 = automatisch)',year),label('Minuten-Vorgabe (0 = automatisch)',override),label('Budgetstrategie',strategy),label('Ruhetag',rest),label('Fachniveau (z. B. Mathe=E)',subjects),label('Automatisches Budget',adaptive),label('Noten bei Lernplanung berücksichtigen',gradePlanning),label('Bildschirmzeit-Modell',mode)),
       empty('Gewichte zusammen 100 %. Nicht relevante Kategorien werden herausgerechnet; unklare Daten verhindern die automatische Übertragung. Ferien (holiday) sind schulfrei, keine Lernbefreiung; illness/excused sind Lernbefreiungen.'),
       weightForm,add(el('div','controls'),label('Stichproben pro Woche',samples),label('Notenerinnerungen',remind),label('Kind nach Tagen',child),label('Eltern nach Tagen',parent),label('Frist nach Rückgabe (Tage)',grace),label('Wochenbericht an Eltern',report),label('Ausnahmen: Start;Ende;holiday/illness/excused',exceptions)),
       this.settingsButton('Lerneinstellungen speichern','save_settings',()=>({
-        school_type:school.value,education_level:level.value,grade_year:settingNumber(year),budget_override:settingNumber(override),budget_strategy:strategy.value,rest_day:rest.value,subject_levels_text:subjects.value,
+        school_type:school.value,education_level:level.value,grade_planning:gradePlanning.checked,grade_year:settingNumber(year),budget_override:settingNumber(override),budget_strategy:strategy.value,rest_day:rest.value,subject_levels_text:subjects.value,
         advanced:{mode:mode.value,weights:Object.fromEntries(Object.entries(weights).map(([k,v])=>[k,settingNumber(v)])),samples:settingNumber(samples),grade_reminders:remind.checked,child_reminder_days:settingNumber(child),parent_reminder_days:settingNumber(parent),grade_grace_days:settingNumber(grace),weekly_report:report.checked,adaptive_budget:adaptive.checked,exceptions:exceptions.value.split('\n').filter(x=>x.trim()).map(x=>{const [start,end,kind]=x.split(';').map(v=>v.trim());return {start,end,kind};})}
       })),this.settingsFeedback('save_settings'));
+    root.append(c);
+  }
+  gradingSettings(root,settings){
+    const c=card('Bewertungssystem der Schule');
+    const name=input('text',settings.grading_school||'','Name der Schule');
+    name.maxLength=100;
+    const existing=select([['','Vorhandene Schule wählen'],...(settings.grading_schools||[]).map(n=>[n,n])],'',v=>{if(v){name.value=v;name.dispatchEvent(new Event('input'));}});
+    this.trackSettings('assign_grading_school',{name});
+    add(c,empty('Lernprofile mit demselben Schulnamen verwenden denselben Bewertungsschlüssel.'),
+      add(el('div','controls'),label('Schule',name),label('Vorhandene Schule',existing)),
+      this.settingsButton('Schule zuordnen','assign_grading_school',()=>({school:name.value})),
+      this.settingsFeedback('assign_grading_school'));
+    if(settings.grading_school&&settings.grading_policy){
+      const p=settings.grading_policy;
+      const scale=select(SCALE_OPTIONS,p.scale);
+      const trend=numericInput(p.trend_step,0,.5,.1);
+      const bands=el('textarea');bands.rows=6;bands.value=(p.point_bands||[]).map(([m,v])=>m+'='+v).join('\n');
+      bands.placeholder='Leer = offizieller IHK-Schlüssel';
+      const overrides=el('textarea');overrides.rows=4;
+      overrides.value=p.overrides?.length?JSON.stringify(p.overrides,null,2):'';
+      this.trackSettings('save_grading_policy',{scale,trend,bands,overrides});
+      const advanced=el('details');advanced.append(el('summary','','Optionale Fach- und Niveau-Regeln'));
+      add(advanced,empty('JSON-Liste, z. B. [{"subject":"Mathe","level":"E","scale":"points"}]. Optionale Felder: trend_step und point_bands. Leere Liste = keine Abweichungen.'),
+        label('Abweichende Regeln',overrides));
+      add(c,add(el('div','controls'),label('Standardbewertung',scale),label('Notentendenz ±',trend)),
+        empty('IHK ist Standard: 100 → 1,0 · 90 → 1,6 · 80 → 2,5 · 70 → 3,2 · 50 → 4,4. Eigene Mindestpunktgrenzen: je Zeile Mindestpunkte=Note, einschließlich 0.'),
+        label('Eigener Punkteschlüssel (optional)',bands),advanced,
+        this.settingsButton('Bewertungsschlüssel speichern','save_grading_policy',()=>{
+          let rules;try{rules=overrides.value.trim()?JSON.parse(overrides.value):[];}catch{rules=null;}
+          return {school:settings.grading_school,policy:{scale:scale.value,trend_step:settingNumber(trend),
+            point_bands:bands.value.split('\n').filter(l=>l.trim()).map(l=>l.split('=').map(v=>v.trim())),
+            overrides:rules}};
+        }),this.settingsFeedback('save_grading_policy'));
+    }
     root.append(c);
   }
   screenSettings(root,settings){

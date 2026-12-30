@@ -27,6 +27,13 @@ add_grade:
       required: true
       selector:
         text: {}
+    scale:
+      required: false
+      selector:
+        select:
+          options:
+          - grade
+          - points
     weight:
       required: false
       selector:
@@ -68,6 +75,13 @@ update_grade:
       required: true
       selector:
         text: {}
+    scale:
+      required: false
+      selector:
+        select:
+          options:
+          - grade
+          - points
     weight:
       required: false
       selector:
