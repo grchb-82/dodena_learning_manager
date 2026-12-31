@@ -1,7 +1,7 @@
 """Role-checked sidebar operations for the v0.2 workflow."""
 from copy import deepcopy
 
-from .fulfillment import (validated_options, data_for, parent_review, check_result,
+from .fulfillment import (validated_options, data_for, finish_homework, parent_review, check_result,
                           source_key, validated_review, options, required_days)
 from .grade_reporting import act as grade_action, synchronize
 from .access import can_manage, learner_profiles
@@ -10,6 +10,7 @@ from .study_timer import act as timer_action
 from .providers.homework_copy import marker_lines
 from .providers.screen_time import configured_screen, apply_week, transfer_result, weekly_receipt
 from .providers.phase6 import binding, refresh as refresh_phase6
+from .providers.subjects import parse_subjects
 from .planning.pedagogy import SCHOOL_TYPES, LEVELS, REST_DAYS, STRATEGIES, parse_levels
 from .notifications import validated as validated_notifications
 from .providers.signal import (validated_child, validated_parents, validate_unique,
@@ -38,10 +39,15 @@ def identifier(value):
 
 
 async def complete_homework(manager,profile,state,key,today):
-    """Mark the uniquely verified personal copy only; never modify a school source."""
+    """Check off the uniquely verified personal copy, or only here if there is none; never modify a school source."""
     row=state['fulfillment']['rows'][key]
-    if row['category']!='homework' or row['source']!=source_key(profile) or not row.get('copy_uid') or profile['todo']==profile.get('homework'):
-        raise ValueError('No verified personal copy')
+    if row['category']!='homework' or row['source']!=source_key(profile):
+        raise ValueError('No homework of this profile')
+    if not row.get('copy_uid') or profile['todo']==profile.get('homework'):
+        row['marked_done']=today.isoformat()
+        finish_homework(row,today,row['marked_done'])
+        await manager.store.save()
+        return
     markers=set(row['markers'])
     items=await manager.api.todos(profile['todo'],True)
     matches=[i for i in items if marker_lines(i)&markers]
@@ -49,8 +55,8 @@ async def complete_homework(manager,profile,state,key,today):
             or any(i['summary']==row['copy_uid'] and i['uid']!=row['copy_uid'] for i in items)):
         raise ValueError('Ambiguous personal copy')
     if matches[0]['status']=='completed':
-        from .fulfillment import _observe
-        _observe(row,today,True)
+        row['marked_done']=row.get('marked_done') or today.isoformat()
+        finish_homework(row,today)
         await manager.store.save()
         return
     # Persist a one-shot intent; repeated requests will only read back.
@@ -70,8 +76,8 @@ async def complete_homework(manager,profile,state,key,today):
             or matched[0]['status']!='completed'):
         raise ValueError('Unconfirmed completion')
     attempts.pop(key,None)
-    from .fulfillment import _observe
-    _observe(row,today,True)
+    row['marked_done']=today.isoformat()
+    finish_homework(row,today,row['marked_done'])
     # Force next source read; no credit until observed against source ledger.
     state['fulfillment'].pop('last_poll',None)
     await manager.store.save()
@@ -95,7 +101,7 @@ def update_config(manager,profile,changes=None,notifications=None,signal_parents
 
 
 def save_settings(manager,profile,data):
-    require_fields(data,('advanced','school_type','education_level','grade_year','budget_override','rest_day','budget_strategy','subject_levels_text','grade_planning'),('advanced',))
+    require_fields(data,('advanced','school_type','education_level','grade_year','budget_override','rest_day','budget_strategy','subject_levels_text','untaken_subjects','grade_planning'),('advanced',))
     result={'advanced':validated_options(data['advanced'])}
     if 'grade_planning' in data:
         if type(data['grade_planning']) is not bool:
@@ -117,6 +123,8 @@ def save_settings(manager,profile,data):
         if not isinstance(raw,str) or len(raw)>2000:
             raise ValueError('Invalid subject levels')
         result.update(subject_levels=parse_levels(raw),subject_levels_text=raw)
+    if 'untaken_subjects' in data:
+        result['untaken_subjects']=parse_subjects(data['untaken_subjects'])
     update_config(manager,profile,result)
 
 

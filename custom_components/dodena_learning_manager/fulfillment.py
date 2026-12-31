@@ -9,6 +9,7 @@ from .planning.budget import estimate
 from .providers.homework import HomeworkPolicy, schulmanager_list_date, undated_filter
 from .providers.homework_copy import marker_lines
 from .providers.phase6 import binding, current_state, selected_week
+from .providers.subjects import is_untaken, title_subject
 
 WEIGHTS = {'learning': 35, 'homework': 30, 'phase6': 25, 'grades': 10}
 DEFAULTS = {'mode': 'phase6', 'weights': WEIGHTS, 'samples': 2,
@@ -99,6 +100,19 @@ def _observe(row, today, completed, when=None):
     else:
         row.pop('completed_on', None)
         row['status'] = 'late' if iso > row['due'] else 'open'
+
+
+def finish_homework(row, today, when=None):
+    """Homework is done: in time, too late, or neutral if nobody knows its deadline."""
+    if not row.get('undated'):
+        _observe(row, today, True, when)
+    elif row.get('legacy_deadline_unknown') or row.get('review',{}).get('result') in ('partial','not_done','unclear'):
+        # There has been a deadline or a doubt once, so only the open list is cleared.
+        row.update(status='unknown', completed_on=when or row.get('completed_on') or today.isoformat())
+    else:
+        # Without a deadline nobody can award timely credit in any particular week.
+        row.update(status='excused', exclusion='completed_without_deadline')
+        row.pop('completed_on', None)
 
 
 def _timestamp(value, today, tz):
@@ -205,12 +219,23 @@ def homework_observation(profile, state, source, personal, inferred, today, tz):
             row['copy_uid'] = copy['uid']
         else:
             row.pop('copy_uid', None)
+        # The personal copy decides whether homework is done. Its last state counts when it has been
+        # deleted, and the button in MATHEMARCH when there has never been one.
+        marked = old.get('marked_done')
+        if copy:
+            marked = (marked or iso) if copy['status']=='completed' else None
+        if marked:
+            row['marked_done'] = marked
+        else:
+            row.pop('marked_done', None)
+        done = bool(completed or marked)
+        value = raw.get('completed_at') or (copy.get('completed') if copy else marked)
         if counts[uid] != 1:
             row['status'] = 'unknown'
             if due is None:
                 row['ambiguous_deadline'] = True
             issues.add('duplicate_source')
-        elif copies and copy is None:
+        elif copies and copy is None and not marked:
             row['status'] = 'unknown'
             # A dated ambiguity is handled by the ledger for the week of its
             # actual deadline; an undated one cannot be scoped safely.
@@ -218,29 +243,29 @@ def homework_observation(profile, state, source, personal, inferred, today, tz):
                 row['ambiguous_deadline'] = True
                 issues.add('ambiguous_undated_copy')
         elif due is None:
-            if (completed and not legacy_deadline_unknown
-                    and old.get('review',{}).get('result') not in ('partial','not_done','unclear')):
-                # The school source itself confirms closure, but without a
-                # deadline we cannot award timely credit in any particular
-                # week. This is not an outstanding undated obligation.
-                row.update(status='excused', exclusion='completed_without_deadline')
-                row.pop('completed_on', None)
+            if done:
+                finish_homework(row, today, _timestamp(value, today, tz))
             else:
                 row['status'] = 'unknown'
+                row.pop('completed_on', None)
+            if row['status'] != 'excused':
                 listed = _listing_date(provider, title)
                 if (listed is None or _deadline_uncertain(row)
                         or undated_filter(listed, today, policy) is None):
                     issues.add('unresolved_deadline')
         else:
-            done = completed or bool(copy and copy['status']=='completed')
-            value = raw.get('completed_at') or (copy or {}).get('completed')
-            if not copy and not completed:
+            if not copy and not done:
                 # A missing personal copy cannot prove omitted work.
                 if old.get('status')!='completed':
                     row['status']='unknown'
             else:
                 _observe(row, today, done, _timestamp(value, today, tz))
         data['rows'][key] = row
+    for key in [k for k,r in data['rows'].items() if r['source']==scope and r['category']=='homework'
+                and is_untaken(profile, title_subject(r['title']))]:
+        archive_check(data, key)
+        data['checks'].pop(key, None)
+        del data['rows'][key]
     for key, row in data['rows'].items():
         if row['source']==scope and row['category']=='homework' and key not in seen and row['status'] not in ('completed','excused'):
             if not row.get('completed_on'):
@@ -256,6 +281,13 @@ def homework_observation(profile, state, source, personal, inferred, today, tz):
     target = data_for(state, today)
     target.clear()
     target.update(data)
+
+
+def unfinished(profile, state, source):
+    """Homework of the school without what has been checked off only in MATHEMARCH."""
+    rows, scope = state.get('fulfillment', {}).get('rows', {}), source_key(profile)
+    uid = 'homework_id' if profile.get('provider', 'untis') == 'untis' else 'uid'
+    return [row for row in source if not rows.get('hw_'+digest(scope, str(row.get(uid))), {}).get('marked_done')]
 
 
 def learning_observation(profile, state, records, today):

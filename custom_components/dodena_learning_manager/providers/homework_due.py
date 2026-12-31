@@ -1,35 +1,23 @@
-"""Conservative, stable deadlines from actual timetable events, not weekdays."""
+"""Deadlines that the school does not name: written in the text, otherwise the next lesson of the subject."""
 from collections import Counter
 from datetime import datetime, timedelta
 import re
 from ..models import day, instant, text, cancelled, description_field, digest, DataError
-from ..grades.book import subject_key
 from .homework import schulmanager_list_date
+from .subjects import homework_subject, normalized_subject
+from .written_deadline import written_deadline
 
 PAST_DAYS = 45
 FUTURE_DAYS = 56
-
-# Additional, unambiguous school abbreviations for timetable matching only.
-ALIASES = {
-    "it": "informatik", "inf": "informatik", "informatik": "informatik",
-    "sp": "sport", "bk": "bildende kunst", "ku": "bildende kunst",
-    "mu": "musik", "ph": "physik", "eth": "ethik",
-    "ewg": "erdkunde wirtschaft gemeinschaftskunde",
-    "geo": "geografie", "nwt": "naturwissenschaft und technik",
-}
-
-def normalized_subject(value):
-    key = subject_key(value)
-    return ALIASES.get(key, key)
 
 
 def assignment(provider, row, tz):
     if provider == 'untis':
         value = row.get('date_assigned')
-        return (day(value, tz) if value else None, text(row.get('subject')))
-    title = text(row.get('summary'))
-    subject, sep, _ = re.sub(r'^\[[^\]]+\]\s*', '', title).partition(':')
-    return schulmanager_list_date(title), subject.strip() if sep else ''
+        assigned = day(value, tz) if value else None
+    else:
+        assigned = schulmanager_list_date(text(row.get('summary')))
+    return assigned, homework_subject(provider, row)
 
 
 def lesson_subject(row):
@@ -53,10 +41,40 @@ def deadline_key(profile, row, assigned, subject):
     return digest(profile['provider'], profile.get('homework'), profile.get('timetable'), uid, assigned, subject)
 
 
+def school_days(provider, source, tz):
+    """Days on which the school listed homework, so there have been lessons."""
+    found = set()
+    for row in source:
+        try:
+            if assigned := assignment(provider, row, tz)[0]:
+                found.add(assigned)
+        except (DataError, ValueError, TypeError):
+            continue
+    return found
+
+
+def usual_deadline(lessons, subject, assigned, covered, listed):
+    """Next lesson after a day that the calendar does not contain any more, by the usual weekdays of the subject."""
+    known = sorted(start.date() for start, name in lessons if name == subject and start.date() > assigned)
+    weekdays = Counter(start.weekday() for start, name in lessons if name == subject)
+    if not weekdays:
+        return None
+    # A single moved lesson does not make a usual weekday.
+    usual = {weekday for weekday, count in weekdays.items() if 2*count >= max(weekdays.values())}
+    due = next(when for when in (assigned+timedelta(days=i) for i in range(1, 8)) if when.weekday() in usual)
+    # Lessons went on around that day; the holidays have no homework.
+    if due < min(covered) and any(due <= when <= due+timedelta(days=7) for when in listed):
+        return due
+    # The calendar itself knows that day, or there has been no school since.
+    if known and (due >= min(covered) or max(listed) <= assigned):
+        return known[0]
+    return None
+
+
 async def infer_deadlines(api, profile, source, today, tz, previous):
     """Return source-ID deadlines and a new bounded cache. Never mutate source."""
     provider = profile['provider']
-    pending = []
+    pending, result = [], {}
     id_field = 'homework_id' if provider == 'untis' else 'uid'
     counts = Counter(str(row.get(id_field)) for row in source if row.get(id_field) is not None)
     for row in source:
@@ -67,6 +85,9 @@ async def infer_deadlines(api, profile, source, today, tz, previous):
             continue
         try:
             assigned, subject = assignment(provider, row, tz)
+            if written := written_deadline(text(row.get('text' if provider == 'untis' else 'summary')), assigned):
+                result[uid] = written
+                continue
             if assigned is None or assigned > today:
                 continue
             normalized = normalized_subject(subject)
@@ -82,7 +103,6 @@ async def infer_deadlines(api, profile, source, today, tz, previous):
                 if candidate.hour or candidate.minute or candidate.second or candidate.microsecond:
                     anchor_time = candidate
         pending.append((row, assigned, normalized, key, anchor_time))
-    result = {}
     iso = today.isoformat()
     cutoff = (today-timedelta(days=90)).isoformat()
     # Retain short-lived tombstones for temporarily missing/completed homework.
@@ -97,7 +117,7 @@ async def infer_deadlines(api, profile, source, today, tz, previous):
             events = await api.calendar(profile['timetable'], start, tz, (today-start).days+FUTURE_DAYS+1)
         except Exception:
             events = []  # optional inference; cached deadlines remain valid
-    covered, lessons = set(), []
+    covered, lessons, listed = set(), [], school_days(provider, source, tz)
     for event in events:
         try:
             start, end = instant(event['start'], tz), instant(event['end'], tz)
@@ -127,9 +147,10 @@ async def infer_deadlines(api, profile, source, today, tz, previous):
                 due = candidates[0] if candidates else None
         elif due is None and assigned >= today-timedelta(days=PAST_DAYS):
             # With date-only assignment data, exclude same-day lessons.
-            # If old calendar history is missing, do not resurrect backlog.
             if anchor >= today-timedelta(days=1) or anchor in covered:
                 due = candidates[0] if candidates else None
+            else:
+                due = usual_deadline(lessons, subject, anchor, covered, listed)
         cache[key] = {'due':due.isoformat() if due else None,
                       'anchor':anchor.isoformat(), 'last_seen':iso}
         if due is not None:

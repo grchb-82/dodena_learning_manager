@@ -2,8 +2,9 @@
 import asyncio
 from datetime import datetime, time, timedelta
 from ..const import REQUIRED_TODO_FEATURES
-from ..models import DataError, response_rows, validate_todos
+from ..models import DataError, exam_events, response_rows, validate_todos
 from .companion import resolve
+from .subjects import homework_subject, is_untaken, is_untaken_exam
 
 
 class HomeAssistantProvider:
@@ -38,6 +39,12 @@ class HomeAssistantProvider:
         self.state(entity)
         return response_rows(answer,entity,"events")
 
+    async def exams(self, profile, today, tz, days=22):
+        """Exams of the subjects that the child attends."""
+        rows = await self.calendar(profile["exams"], today, tz, days)
+        return [exam for exam in exam_events(rows, profile["exams"], tz, profile["provider"])
+                if not is_untaken_exam(profile, exam)]
+
     async def todos(self, entity, writable=False):
         state = self.state(entity)
         if writable and int(state.attributes.get("supported_features",0)) & REQUIRED_TODO_FEATURES != REQUIRED_TODO_FEATURES:
@@ -47,6 +54,7 @@ class HomeAssistantProvider:
         return validate_todos(response_rows(answer,entity,"items"))
 
     async def homework(self, profile):
+        """Homework of the subjects that the child attends."""
         if profile.get("homework_model") == "school":
             return []
         entity = profile["homework"]
@@ -54,8 +62,9 @@ class HomeAssistantProvider:
             rows = self.state(entity).attributes.get("homeworks")
             if not isinstance(rows,list) or any(not isinstance(row,dict) for row in rows):
                 raise DataError("Missing Untis homeworks attribute")
-            return rows
-        return await self.todos(entity)
+        else:
+            rows = await self.todos(entity)
+        return [row for row in rows if not is_untaken(profile, homework_subject(profile["provider"], row))]
 
     async def add(self, target, fields):
         await self.call("todo","add_item",fields,target)

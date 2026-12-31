@@ -3,7 +3,7 @@ from datetime import time
 import logging
 import re
 
-from .models import digest, exam_events
+from .models import digest
 from .feedback.history import latest_for, workload_factor
 from .planning.phases import phase, PHASES
 from .providers.companion import conflicts, same_target
@@ -168,8 +168,7 @@ class FamilyNotifications:
             if not (child_pending or parents_pending):
                 continue
             try:
-                exams = exam_events(await manager.api.calendar(profile["exams"], now.date(), now.tzinfo, 22),
-                                    profile["exams"], now.tzinfo, profile["provider"])
+                exams = await manager.api.exams(profile, now.date(), now.tzinfo)
             except Exception as exc:
                 _LOGGER.warning("Exam reminder source unavailable (%s)", type(exc).__name__)
                 failures.append(profile["name"])

@@ -6,7 +6,7 @@ Local, rule-based learning planning for Home Assistant. The integration uses exi
 
 Target platform: Home Assistant Core 2025.12 or newer. Install the WebUntis and/or Schulmanager Online integrations and configure a writable personal To-do list for each child. Local To-do is a suitable choice.
 
-**HACS:** Upload this repository's contents to your own GitHub repository, create release `v1.0.0`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
+**HACS:** Upload this repository's contents to your own GitHub repository, create release `v1.0.1`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
 
 **Manual installation:** Copy `custom_components/dodena_learning_manager` to the Home Assistant configuration directory under `custom_components/`, then restart.
 
@@ -29,6 +29,7 @@ Go to **Settings → Devices & services → Add integration → DODENA MATHEMARC
 | Deduct homework | Subtract eligible homework effort from the daily learning budget. Default on. Does not disable the homework source or evening summaries. |
 | Maximum homework age | 0, 3, 7, 14 days or `all` (unlimited). Default 7 days; applies even when a personal copy exists. |
 | Include undated homework | Include work without an original school due or recognized listing date. Default off. |
+| Subjects not taken | Subjects that this child does not attend although the school lists their homework for the whole class, separated by commas, for example `ev. Religion, Ethik`. Their homework and exams are ignored in planning, summaries and weekly fulfillment. Case, spaces and punctuation do not matter. Also available in the sidebar under **Settings → Learning budget & fulfillment**. |
 | Grade planning | Optional: use actual grades and target grades when prioritizing upcoming exams. Default off. |
 
 ### School and learning profiles
@@ -352,7 +353,7 @@ Use `set_journal_retention` (`child`, `days`, 30–1095; default 730 days) for t
 
 ### Homework deadlines
 
-Explicit school deadlines are authoritative. For homework without one, WebUntis `date_assigned` and `subject`, or the dated Schulmanager homework title and subject, provide an anchor for the next matching timed lesson. Known subject aliases are matched exactly, not by arbitrary substrings; cancellations and all-day events are excluded. When the assignment contains a reliable time, later lessons on the same day are eligible; with a date only, lessons on the assignment day are excluded. The lookup covers available timetable events from up to 45 days in the past through 56 days ahead. A source may supply less history or fewer future events. An already past inferred deadline is frozen, not rolled to each new lesson; a covered future deadline can be revised if the class changes. When the relevant calendar history, assignment date, or subject is missing, the established undated/listing-date rules apply rather than reviving old work. Inferred dates are planning metadata and may also be written to a uniquely matched open personal homework copy (see below). Original homework and explicit deadlines are protected. The age and planning horizon use inferred dates where available; the charged daily estimate still uses its existing high-water protection. The homework effort sensor and manual planning response expose inferred deadline dates and counts (source records, not necessarily today's included tasks).
+Explicit school deadlines are authoritative. For homework without one, WebUntis `date_assigned` and `subject`, or the dated Schulmanager homework title and subject, provide an anchor for the next matching timed lesson. Before the timetable, a deadline written in the text counts, for example `Abgabe am 29.01.2027`, `bis Mo, 18.01.` or `bis zum 18. Januar`. Without a year it is the next such date after the assignment; a wrong weekday, several different dates or a date more than 180 days ahead are not accepted. Known subject aliases are matched exactly, not by arbitrary substrings, regardless of case, spaces and punctuation; cancellations and all-day events are excluded. When the assignment contains a reliable time, later lessons on the same day are eligible; with a date only, lessons on the assignment day are excluded. The lookup covers available timetable events from up to 45 days in the past through 56 days ahead. A source may supply less history or fewer future events. An already past inferred deadline is frozen, not rolled to each new lesson; a covered future deadline can be revised if the class changes. When the calendar does not contain the assignment day any more, the usual weekdays of the subject decide, provided that the school listed homework around that day. If it has listed none since, as during the holidays, the first known lesson counts. When the assignment date or subject is missing, the established undated/listing-date rules apply rather than reviving old work. Inferred dates are planning metadata and may also be written to a uniquely matched open personal homework copy (see below). Original homework and explicit deadlines are protected. The age and planning horizon use inferred dates where available; the charged daily estimate still uses its existing high-water protection. The homework effort sensor and manual planning response expose inferred deadline dates and counts (source records, not necessarily today's included tasks).
 
 ### Parallel preparation
 
@@ -426,8 +427,8 @@ still open today: `title`, `open` and `open_minutes` for the open part of today'
 and `minutes` for the part assigned to today's plan. The goal respects the daily limit of the
 collection, and cards that were already practiced are deducted. `vocabulary_open_minutes`,
 `vocabulary_minutes` and `vocabulary_completed_minutes` are the totals. `vocabulary_complete`
-is false while phase6 data are missing or incomplete. The state of the sensor covers exam
-preparation only.
+is false while phase6 data are missing or incomplete. `vocabulary_as_of` is the time at which
+DODENA phase6 read them. The state of the sensor covers exam preparation only.
 
 ### Free screen time / Family Link
 
@@ -466,8 +467,12 @@ tasks, journal, grade reporting, weekly fulfillment and screen-time status.
 Administrators and assigned guardians additionally manage parent checks and learning settings. The forecast
 is not an assignment and does not create remote tasks. Learners can complete
 their confirmed own preparation tasks, optionally with a persistent
-start/pause/resume timer. Only uniquely identified personal homework copies
-can be marked complete. School systems are read-only.
+start/pause/resume timer. Homework can be marked complete as well: a uniquely identified
+personal copy is checked off in the To-do list, homework without a copy only in
+MATHEMARCH. Checking off a copy in the To-do list is taken over within seconds;
+homework finished after its deadline is shown as completed late, and homework
+without a deadline does not count in the weekly result. School systems are
+read-only.
 
 In **Settings → Learning budget & fulfillment**, select the combined model to
 use the weighted previous Monday–Sunday result for free screen time. Suggested
@@ -485,7 +490,7 @@ returned grades prevent automatic transfer rather than creating a penalty.
 Successful empty school sources establish task-free coverage for the observed
 day; historical coverage gaps are not backfilled. The observation period for
 other required categories still applies. A school-confirmed completed homework
-entry without a verified deadline is excluded without timely credit, unless
+entry, or one checked off by the child, without a verified deadline is excluded without timely credit, unless
 existing deadline evidence or conflicting reviews require clarification.
 For undated Schulmanager entries, the listing date and configured homework age
 limit determine relevance on each evaluated day. An older listing outside

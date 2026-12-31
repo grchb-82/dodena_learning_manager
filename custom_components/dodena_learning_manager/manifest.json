@@ -10,5 +10,5 @@
   "dependencies": ["calendar", "todo", "notify", "frontend", "panel_custom"],
   "after_dependencies": ["mobile_app", "dodena_phase6"],
   "requirements": [],
-  "version": "1.0.0"
+  "version": "1.0.1"
 }

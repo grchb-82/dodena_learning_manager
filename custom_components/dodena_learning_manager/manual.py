@@ -8,7 +8,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .models import exam_events, SourceError, source_stage
+from .models import SourceError, source_stage
 from .planning.budget import school_day
 from .planning.pedagogy import needs_homework_source
 from .planning.daily import active_exams
@@ -42,8 +42,7 @@ async def refresh(manager, profile, now):
         lessons = await manager.api.calendar(profile["timetable"], now.date(), now.tzinfo, 2)
         school_day(lessons, now.date(), now.tzinfo)
     with source_stage("exam_source_failed"):
-        exams = exam_events(await manager.api.calendar(profile["exams"], now.date(), now.tzinfo, 22),
-                            profile["exams"], now.tzinfo, profile["provider"])
+        exams = await manager.api.exams(profile, now.date(), now.tzinfo)
     with source_stage("homework_source_failed"):
         homework = await manager.api.homework(profile) if needs_homework_source(profile) else []
         # Validate source rows without touching the personal To-do list or ledger.

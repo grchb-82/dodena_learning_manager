@@ -1,11 +1,12 @@
 # Commit title
 
-feat: release MATHEMARCH v1.0.0 with guardian access and school-specific grading
+fix: find written homework deadlines and take over checked-off homework (v1.0.1)
 
 # Commit description
 
-- Grant explicitly assigned guardians access to all learning profiles while isolating learner accounts and protecting administrator-only configuration.
-- Preserve completed learning checks in a separate history with their results, reviewers and timestamps.
-- Introduce shared school-specific grading rules for decimal grades, plus/minus modifiers and IHK-based 0–100 point assessments.
-- Preserve original assessment values and use normalized grades for weighted summaries, trends, targets and grade-based learning priorities.
-- Expand the MATHEMARCH grade book and settings with grade entry, school assignment and configurable assessment rules.
+- Read deadlines from the homework text, with or without a year, before looking at the timetable.
+- Find the next lesson of a subject by its usual weekdays when the calendar does not contain the assignment day any more.
+- Take over homework that is checked off in the personal To-do list within seconds, also after its deadline or without one.
+- Offer the "Erledigt" button for homework without a personal copy.
+- Add subjects not taken per child; their homework and exams are ignored.
+- Report the time at which the vocabulary was read as an attribute of the planned study time.

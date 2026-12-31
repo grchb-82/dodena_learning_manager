@@ -30,7 +30,8 @@ class HomeworkPolicy:
         from ..models import digest
         return digest("homework-v2", profile["provider"], profile.get("homework", ""),
                       profile["todo"], self.deduct, self.max_age, self.include_undated,
-                      profile.get("homework_model", "home"), profile.get("homework_home_percent", 50))
+                      profile.get("homework_model", "home"), profile.get("homework_home_percent", 50),
+                      *profile.get("untaken_subjects") or ())
 
 
 @dataclass

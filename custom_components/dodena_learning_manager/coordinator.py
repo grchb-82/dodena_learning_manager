@@ -3,9 +3,11 @@ import asyncio
 import logging
 import json
 from datetime import datetime, timedelta, time
+from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
-from homeassistant.helpers.event import async_track_time_interval, async_track_time_change
-from .models import exam_events, source_stage, text, digest
+from homeassistant.helpers.event import (async_call_later, async_track_state_change_event,
+                                         async_track_time_interval, async_track_time_change)
+from .models import source_stage, text, digest
 from .providers.ha import HomeAssistantProvider
 from .providers.homework import HomeworkPolicy, assess_homework, accounted_effort
 from .providers.homework_due import infer_deadlines, deadline_summary
@@ -32,13 +34,14 @@ from .providers.signal import notify as deliver_notification
 from .journal.core import managed_effort, sync_records, reconcile_manual_effort, records_for, snapshot, METHODS
 from .journal.planning import assess as assess_journal
 from .journal.statistics import preferred_method
-from .fulfillment import (homework_observation, select_sample, prune, cover, source_key,
+from .fulfillment import (homework_observation, select_sample, prune, cover, source_key, unfinished,
                           data_for as fulfillment_data, options as fulfillment_options)
 from .grade_reporting import synchronize as synchronize_grades
 from .weekly_preview import build_preview
 from .obligation_notifications import notify_obligations
 
 _LOGGER = logging.getLogger(__name__)
+LIST_DELAY = 5      # seconds in which several changes of a personal list are collected
 
 
 def lesson_hint(exam, lessons, today, tz):
@@ -64,12 +67,16 @@ class LearningManager:
         self.lock = asyncio.Lock()
         self.unsubs = []
         self.stopping = False
+        self.changed_lists = set()
+        self.cancel_reading = None
         self.feedback = FeedbackManager(self)
         self.notifications = FamilyNotifications(self)
 
     def start(self):
         self.unsubs.append(self.hass.bus.async_listen(EVENT, self.feedback.on_event))
         self.unsubs.append(async_track_time_interval(self.hass,self.tick,timedelta(minutes=5)))
+        self.unsubs.append(async_track_state_change_event(
+            self.hass,[profile["todo"] for profile in self.config["children"]],self.list_changed))
         cfg = settings(self.config)
         times = {(5,0), (6,30), *(tuple(map(int,cfg[k].split(":"))) for k in ("reminder_time","evening_time"))}
         for hour,minute in sorted(times):
@@ -80,8 +87,37 @@ class LearningManager:
         self.stopping = True
         for unsub in self.unsubs:
             unsub()
+        if self.cancel_reading:
+            self.cancel_reading()
         async with self.lock:
             pass
+
+    @callback
+    def list_changed(self,event):
+        """A task was checked off, for example: do not wait for the next regular reading."""
+        state = event.data["new_state"]
+        if self.stopping or state is None or state.state in ("unavailable","unknown"):
+            return
+        self.changed_lists.add(event.data["entity_id"])
+        if self.cancel_reading is None:
+            self.cancel_reading = async_call_later(self.hass,LIST_DELAY,self.read_changed_lists)
+
+    async def read_changed_lists(self,_now):
+        self.cancel_reading = None
+        async with self.lock:
+            changed,self.changed_lists = self.changed_lists,set()
+            for profile in self.config["children"]:
+                if self.stopping:
+                    return
+                if profile["todo"] not in changed:
+                    continue
+                now = dt_util.now()
+                try:
+                    items = await self.feedback.poll(profile,now)
+                    await refresh_progress(self,profile,now,items)
+                    await self.refresh_obligations(profile,now,force=True)
+                except Exception as exc:
+                    _LOGGER.warning("Reading a changed personal list was interrupted (%s)",type(exc).__name__)
 
     async def tick(self,_now):
         if self.stopping or self.lock.locked():
@@ -174,6 +210,7 @@ class LearningManager:
                 await self.store.save()
             except Exception:
                 data['poll_ok']=False
+                data.pop('last_poll',None)     # try again with the next tick
                 await self.store.save()
                 raise
         changed=synchronize_grades(profile,state,now.date())
@@ -198,8 +235,7 @@ class LearningManager:
                        and row['status'] not in ('completed','excused') for row in data['rows'].values())):
             return
         try:
-            exams=exam_events(await self.api.calendar(profile['exams'],today,now.tzinfo,22),
-                              profile['exams'],now.tzinfo,profile['provider'])
+            exams=await self.api.exams(profile,today,now.tzinfo)
         except Exception as exc:
             _LOGGER.debug("Task-free day could not be verified (%s)",type(exc).__name__)
             return
@@ -275,7 +311,7 @@ class LearningManager:
         iso = today.isoformat()
         # All sources must be valid before any To-do or ledger mutation.
         with source_stage("exam_source_failed"):
-            exams = exam_events(await self.api.calendar(profile["exams"],today,tz,22),profile["exams"],tz,profile["provider"])
+            exams = await self.api.exams(profile,today,tz)
         with source_stage("personal_todo_source_failed"):
             items = await self.api.todos(profile["todo"],True)
         with source_stage("homework_source_failed"):
@@ -283,7 +319,7 @@ class LearningManager:
             source = await self.api.homework(profile) if needs_homework_source(profile) else []
             state = self.store.child(profile)
             inferred, deadline_cache = await infer_deadlines(self.api,profile,source,today,tz,state.get("homework_deadlines",{}))
-            homework = assess_homework(profile["provider"],source,items,today,tz,policy,inferred=inferred)
+            homework = assess_homework(profile["provider"],unfinished(profile,state,source),items,today,tz,policy,inferred=inferred)
             state["homework_deadlines"] = deadline_cache
         sync = TaskSync(self.api,self.store,self.entry.entry_id,profile)
         await sync.observe(items,today)
@@ -645,7 +681,7 @@ class LearningManager:
                 lines.append(text(item["summary"]))
         source = await self.api.homework(profile) if needs_homework_source(profile) else []
         inferred, cache = await infer_deadlines(self.api,profile,source,today,now.tzinfo,sync.state.get("homework_deadlines",{}))
-        homework = assess_homework(profile["provider"],source,items,today,now.tzinfo,HomeworkPolicy.from_profile(profile), evening=True,inferred=inferred)
+        homework = assess_homework(profile["provider"],unfinished(profile,sync.state,source),items,today,now.tzinfo,HomeworkPolicy.from_profile(profile), evening=True,inferred=inferred)
         sync.state["homework_deadlines"] = cache
         await self.store.save()
         lines.extend("Hausaufgabe: "+h.title for h in homework.items)

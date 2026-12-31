@@ -374,6 +374,7 @@ def vocabulary(profile,state,today):
         rows.append({'title':book['title'],'open':book['remaining_cards'],'open_minutes':ceil(seconds/60),
                      'cards':planned.get('cards',0),'minutes':ceil(planned.get('estimated_seconds',0)/60)})
     return {'vocabulary':rows,'vocabulary_complete':bool(info.get('recommendations_complete')),
+            'vocabulary_as_of':info.get('observed_at'),
             'vocabulary_open_minutes':ceil(open_seconds/60),
             'vocabulary_minutes':planned_minutes(assigned.values()),
             'vocabulary_completed_minutes':spent.get('phase6_daily',0)}

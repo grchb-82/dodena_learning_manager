@@ -12,6 +12,7 @@ from .planning.budget import age_band
 from .grades.flow import GradeOptionsMixin
 from .external_options import ExternalOptionsMixin
 from .providers.homework import AGE_LIMITS, HomeworkPolicy
+from .providers.subjects import parse_subjects, subjects_text
 from .providers.companion import conflicts, feedback_route, migrate_profile
 from .planning.pedagogy import (SCHOOL_MODELS, HOMEWORK_MODELS, SCHOOL_TYPES, LEVELS,
                                  STRATEGIES, REST_DAYS, needs_homework_source, parse_levels, day_plan)
@@ -97,6 +98,7 @@ def profile_schema(hass,provider,old,identity):
         optional("grade_year",old.get("grade_year",0)):vol.All(vol.Coerce(int),vol.Range(min=0,max=13)),
         optional("education_level",old.get("education_level","auto")):translated_choice("education_level", LEVELS),
         optional("subject_levels_text",old.get("subject_levels_text", "; ".join(f"{k}={v}" for k,v in old.get("subject_levels",{}).items()))):str,
+        optional("untaken_subjects",subjects_text(old.get("untaken_subjects"))):str,
         optional("budget_strategy",old.get("budget_strategy","flexible")):translated_choice("budget_strategy", STRATEGIES),
         optional("rest_day",old.get("rest_day","auto")):translated_choice("rest_day", REST_DAYS),
         optional("feedback_enabled",old.get("feedback_enabled",False)):bool,
@@ -152,6 +154,10 @@ def validate_profile(hass,provider,data,others,parents=()):
         levels = parse_levels(data.get("subject_levels_text", ""))
     except ValueError:
         return "invalid_subject_levels"
+    try:
+        untaken = parse_subjects(data.get("untaken_subjects", ""))
+    except ValueError:
+        return "invalid_untaken_subjects"
     use_homework = needs_homework_source(data)
     source_id = data.get("homework", "") if use_homework else ""
     for key, domain in (("exams", "calendar"), ("timetable", "calendar"), ("todo", "todo")):
@@ -183,6 +189,7 @@ def validate_profile(hass,provider,data,others,parents=()):
     if data.get("notify") and (not notify_valid(hass,data["notify"].strip()) or conflicts(hass, data["notify"].strip(), others, parents)):
         return "invalid_notify"
     data["subject_levels"] = levels
+    data["untaken_subjects"] = untaken
     data.pop("subject_levels_text", None)
     return None
 

@@ -523,7 +523,7 @@ class MathemarchPanel extends HTMLElement {
       tasks.append(row);
     }
     for(const a of d.fulfillment?.rows||[]){
-      if(a.category==='homework'&&['open','late','unknown'].includes(a.status)){
+      if(a.category==='homework'&&!a.completed_on&&['open','late','unknown'].includes(a.status)){
         const row=line(a.title,`${a.undated?'Ohne bestätigte Frist':a.due} · ${STATUS[a.status]}`);
         if(a.can_complete)row.append(button('Erledigt',()=>this.action('complete_homework',{id:a.id})));
         school.append(row);
@@ -835,7 +835,9 @@ class MathemarchPanel extends HTMLElement {
     const review=card('Aufgabennachweise überprüfen');
     for(const row of d.fulfillment?.rows||[]){
       const item=card(row.title);
-      const status=row.exclusion==='completed_without_deadline'?'Vom Schulportal erledigt, nicht zeitlich bewertbar':STATUS[row.status];
+      const status=row.exclusion==='completed_without_deadline'?'Erledigt, nicht zeitlich bewertbar'
+        :row.completed_on&&row.status==='late'?'Verspätet erledigt'
+        :row.completed_on&&row.status==='unknown'?'Erledigt, Zeitpunkt unklar':STATUS[row.status];
       add(item,empty(`${PARTS[row.category]} · ${row.undated?'Ohne bestätigte Frist':row.due} · ${status}`),
         row.review?empty('Elternbewertung: '+row.review.result+' · '+row.review.reason):null,this.reviewForm(row,false));
       review.append(item);
@@ -931,19 +933,20 @@ class MathemarchPanel extends HTMLElement {
     const strategy=select([['flexible','Flexibel'],['strict','Strikt']],p.budget_strategy??'flexible');
     const rest=select([['auto','Automatisch'],['saturday','Samstag'],['sunday','Sonntag'],['none','Kein fester Ruhetag']],p.rest_day??'auto');
     const subjects=el('textarea');subjects.value=p.subject_levels_text||'';subjects.rows=3;
+    const untaken=el('textarea');untaken.value=p.untaken_subjects||'';untaken.rows=3;
     const gradePlanning=toggle(p.grade_planning),adaptive=toggle(cfg.adaptive_budget),mode=select([['phase6','Nur phase6'],['combined','Gesamterfüllung (automatisch)']],cfg.mode);
     const weights={};
     const weightForm=el('div','controls');
     for(const [k,v] of Object.entries(cfg.weights)){weights[k]=numericInput(v,0,100);weightForm.append(label(PARTS[k]+' %',weights[k]));}
     const samples=numericInput(cfg.samples,0,5),remind=toggle(cfg.grade_reminders),child=numericInput(cfg.child_reminder_days,1,30),parent=numericInput(cfg.parent_reminder_days,1,60),grace=numericInput(cfg.grade_grace_days,1,30),report=toggle(cfg.weekly_report);
     const exceptions=el('textarea');exceptions.rows=3;exceptions.value=cfg.exceptions.map(x=>[x.start,x.end,x.kind].join(';')).join('\n');
-    this.trackSettings('save_settings',{school,level,year,override,strategy,rest,subjects,gradePlanning,adaptive,mode,...weights,
+    this.trackSettings('save_settings',{school,level,year,override,strategy,rest,subjects,untaken,gradePlanning,adaptive,mode,...weights,
       samples,remind,child,parent,grace,report,exceptions});
-    add(c,add(el('div','controls'),label('Schulform',school),label('Niveau',level),label('Klasse (0 = automatisch)',year),label('Minuten-Vorgabe (0 = automatisch)',override),label('Budgetstrategie',strategy),label('Ruhetag',rest),label('Fachniveau (z. B. Mathe=E)',subjects),label('Automatisches Budget',adaptive),label('Noten bei Lernplanung berücksichtigen',gradePlanning),label('Bildschirmzeit-Modell',mode)),
+    add(c,add(el('div','controls'),label('Schulform',school),label('Niveau',level),label('Klasse (0 = automatisch)',year),label('Minuten-Vorgabe (0 = automatisch)',override),label('Budgetstrategie',strategy),label('Ruhetag',rest),label('Fachniveau (z. B. Mathe=E)',subjects),label('Nicht belegte Fächer (Komma)',untaken),label('Automatisches Budget',adaptive),label('Noten bei Lernplanung berücksichtigen',gradePlanning),label('Bildschirmzeit-Modell',mode)),
       empty('Gewichte zusammen 100 %. Nicht relevante Kategorien werden herausgerechnet; unklare Daten verhindern die automatische Übertragung. Ferien (holiday) sind schulfrei, keine Lernbefreiung; illness/excused sind Lernbefreiungen.'),
       weightForm,add(el('div','controls'),label('Stichproben pro Woche',samples),label('Notenerinnerungen',remind),label('Kind nach Tagen',child),label('Eltern nach Tagen',parent),label('Frist nach Rückgabe (Tage)',grace),label('Wochenbericht an Eltern',report),label('Ausnahmen: Start;Ende;holiday/illness/excused',exceptions)),
       this.settingsButton('Lerneinstellungen speichern','save_settings',()=>({
-        school_type:school.value,education_level:level.value,grade_planning:gradePlanning.checked,grade_year:settingNumber(year),budget_override:settingNumber(override),budget_strategy:strategy.value,rest_day:rest.value,subject_levels_text:subjects.value,
+        school_type:school.value,education_level:level.value,grade_planning:gradePlanning.checked,grade_year:settingNumber(year),budget_override:settingNumber(override),budget_strategy:strategy.value,rest_day:rest.value,subject_levels_text:subjects.value,untaken_subjects:untaken.value,
         advanced:{mode:mode.value,weights:Object.fromEntries(Object.entries(weights).map(([k,v])=>[k,settingNumber(v)])),samples:settingNumber(samples),grade_reminders:remind.checked,child_reminder_days:settingNumber(child),parent_reminder_days:settingNumber(parent),grade_grace_days:settingNumber(grace),weekly_report:report.checked,adaptive_budget:adaptive.checked,exceptions:exceptions.value.split('\n').filter(x=>x.trim()).map(x=>{const [start,end,kind]=x.split(';').map(v=>v.trim());return {start,end,kind};})}
       })),this.settingsFeedback('save_settings'));
     root.append(c);

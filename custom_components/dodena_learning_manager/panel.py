@@ -12,6 +12,7 @@ from .const import DOMAIN, VERSION
 from .access import learner_profiles, can_manage
 from .journal.actions import execute, query, SCHEMAS
 from .journal.core import totals, snapshot
+from .providers.subjects import subjects_text
 from .providers.phase6 import link_activity, binding as phase6_binding, current_state as phase6_state, planned_minutes as phase6_minutes
 from .providers.screen_time import (DAYS, valid_config, adjusted, confirmed_minutes,
                                      weekly_receipt, transfer_blockers)
@@ -144,8 +145,8 @@ def build_snapshot(manager,user,msg,today):
     # Only the selected profile's data; internal markers, source IDs, target
     # entity IDs and other children never enter a learner response.
     data=state.get('fulfillment',{})
-    rows=[{'id':k,**{f:r.get(f) for f in ('category','title','due','status','minutes','review','undated','exclusion')},
-           'can_complete':bool(r.get('copy_uid')) and r['status'] in ('open','late','unknown')}
+    rows=[{'id':k,**{f:r.get(f) for f in ('category','title','due','status','minutes','review','undated','exclusion','completed_on')},
+           'can_complete':r['category']=='homework' and not r.get('completed_on') and r['status'] in ('open','late','unknown')}
           for k,r in data.get('rows',{}).items() if r['source']==source_key(profile)]
     rows.sort(key=lambda r:r['due'],reverse=True)
     policy=school_policy(manager.config,profile)
@@ -164,7 +165,7 @@ def build_snapshot(manager,user,msg,today):
         if name:
             school_names[name.casefold()]=name
     admin_settings={'advanced':cfg,'notifications':notification_settings(manager.config),
-                    'profile':{k:profile.get(k) for k in ('school_type','education_level','grade_year','budget_override','rest_day','budget_strategy','subject_levels_text','grade_planning')},
+                    'profile':{k:profile.get(k) for k in ('school_type','education_level','grade_year','budget_override','rest_day','budget_strategy','subject_levels_text','grade_planning')}|{'untaken_subjects':subjects_text(profile.get('untaken_subjects'))},
                     'grading_school':profile.get('grading_school',''),
                     'grading_schools':sorted(school_names.values(),key=str.casefold),
                     'grading_policy':policy}
