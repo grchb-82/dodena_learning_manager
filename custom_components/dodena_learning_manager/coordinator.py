@@ -38,6 +38,7 @@ from .fulfillment import (homework_observation, select_sample, prune, cover, sou
                           data_for as fulfillment_data, options as fulfillment_options)
 from .grade_reporting import synchronize as synchronize_grades
 from .weekly_preview import build_preview
+from .workload_notice import overload_line
 from .obligation_notifications import notify_obligations
 
 _LOGGER = logging.getLogger(__name__)
@@ -750,12 +751,8 @@ class LearningManager:
             if not (child_pending or parents_pending):
                 continue
             state = self.store.data["children"].get(profile["id"],{})
-            over_days = {k for k in state.get("overload_days",{}) if k >= cutoff}
-            if profile.get("load_feedback"):
-                over_days.update(r["day"] for r in state.get("feedback",{}).get("history",[])
-                                 if r["kind"] == "load" and r["answer"] == "over" and r["day"] >= cutoff)
-            if len(over_days) >= 2:
-                warnings.append((state,profile["name"] + ": Wiederholt hohe Lernbelastung. Entlastung und Prioritäten gemeinsam besprechen."))
+            if line := overload_line(profile,state,now.date()):
+                warnings.append((state,line))
             try:
                 lines,completed = await self.open_tasks(profile,now,with_completion=True)
             except Exception:
