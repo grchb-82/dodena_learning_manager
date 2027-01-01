@@ -6,7 +6,7 @@ Local, rule-based learning planning for Home Assistant. The integration uses exi
 
 Target platform: Home Assistant Core 2025.12 or newer. Install the WebUntis and/or Schulmanager Online integrations and configure a writable personal To-do list for each child. Local To-do is a suitable choice.
 
-**HACS:** Upload this repository's contents to your own GitHub repository, create release `v1.0.1`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
+**HACS:** Upload this repository's contents to your own GitHub repository, create release `v1.0.2`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
 
 **Manual installation:** Copy `custom_components/dodena_learning_manager` to the Home Assistant configuration directory under `custom_components/`, then restart.
 
@@ -123,7 +123,7 @@ Use **Developer tools → Actions → DODENA MATHEMARCH: Run learning plan now**
 ```yaml
 action: dodena_learning_manager.plan_now
 data:
-  child: Simon
+  child: Lukas
 response_variable: learning_plan
 ```
 
@@ -143,7 +143,7 @@ The reset applies to the selected child (or all children if omitted) after valid
 ```yaml
 action: dodena_learning_manager.refresh_sources
 data:
-  child: Simon
+  child: Lukas
 response_variable: refreshed_sources
 ```
 
@@ -405,11 +405,15 @@ read-back rather than blindly rewriting it. No copy is created by MATHEMARCH.
 
 ### DODENA phase6
 
-Install or update the separate DODENA phase6 integration to **v0.1.4 or newer**
+Install or update the separate DODENA phase6 integration to **v0.1.6 or newer**
 with local learning snapshot schema 1. Configure the phase6 account there,
 then select **Options → phase6** and assign each child individually to their
 phase6 profile. Optionally map each vocabulary collection to a school subject.
 MATHEMARCH reads the cached local snapshot; no second login is needed.
+The time of a card is taken from the **seconds per card** that phase6 has measured for
+the child with this collection during the last 14 days. A collection that was not
+practiced in that time starts with 20 seconds. A new value changes the estimated time
+of today's plan at once, but not its number of cards; the next plan uses it for both.
 Cumulative activity for a collection/day is updated in place, preserving
 actual seconds and card counts. Missing dates do not establish inactivity.
 Regular phase6 recommendations fit within the remaining daily learning guide
@@ -423,9 +427,13 @@ Four optional sensors (disabled by default) expose today's imported phase6 time,
 planned cards, previous-week phase6 completion, and confirmed weekly screen time.
 The sensor **Planned study time** carries the vocabulary as attributes for other
 integrations such as DODENA AKUDIKO. `vocabulary` lists every collection with cards that are
-still open today: `title`, `open` and `open_minutes` for the open part of today's goal, `cards`
-and `minutes` for the part assigned to today's plan. The goal respects the daily limit of the
-collection, and cards that were already practiced are deducted. `vocabulary_open_minutes`,
+still open today: `title`, `subject`, `open` and `open_minutes`; `cards` and `minutes` repeat them.
+Open is what MATHEMARCH has assigned for today and what was not practiced yet. It never exceeds
+the recommendation of phase6, the daily limit of the collection or the learning time of the day.
+What does not fit stays in phase6 and is assigned on the following days. `vocabulary_planned` is
+false until the first plan of the day, `vocabulary_recommended` is the number that phase6 recommends.
+`vocabulary_books` lists all collections with `subject`, `seconds_per_card`, `learned_today`,
+`seconds_today` and `last_practiced`. `vocabulary_open_minutes`,
 `vocabulary_minutes` and `vocabulary_completed_minutes` are the totals. `vocabulary_complete`
 is false while phase6 data are missing or incomplete. `vocabulary_as_of` is the time at which
 DODENA phase6 read them. The state of the sensor covers exam preparation only.
@@ -501,8 +509,8 @@ homework without an identifiable listing date remain protected. If
 a normal plan was not confirmed, an evening read of the exam calendar and
 personal list can verify a task-free current day when no exams or unresolved
 preparation tasks are pending. The sidebar lists the missing dates and specific
-reasons blocking transfer. Pending optional parent
-samples alone do not block the calculation; explicit parent reviews still
+reasons blocking transfer. Pending optional learning
+checks alone do not block the calculation; explicit parent reviews still
 affect the evidence. On Monday from 05:00 local time, the weekly result is
 transferred automatically if the required data and targets are valid.
 The integration does not make a new automatic weekly adjustment outside Monday.
@@ -525,7 +533,7 @@ not every calendar event. A learner reports the result; a parent confirms it
 into the grade book. Before the grade is returned, the obligation does not
 count against fulfillment. Parents establish the grace period by indicating
 return. The numerical grade is never used in the screen-time calculation.
-Optional child and parent reminders, parent sample notifications and a
+Optional child and parent reminders, learning checks and a
 Monday weekly summary use the assigned notification destinations. The weekly
 summary includes the actual screen-time transfer status and blocking reasons,
 plus the recorded calculation model and timestamp when available. If the configured
@@ -553,14 +561,26 @@ in the native integration options; the sidebar exposes the learning, grade,
 notification and screen-time policy settings.
 
 
-### Learning control history
+### Learning checks
 
-The **Learning controls** tab separates open samples from completed samples.
-A completed sample is archived independently of the mutable learning task,
+**Lernkontrollen pro Woche** in the learning settings is the number of checks per child
+and week. MATHEMARCH draws a task that the child has completed on the same day and asks a
+parent in the evening to look at it. The message names the task and what to do.
+
+Assign a Home Assistant person to every parent number and choose the leading parent under
+**Settings → Signal**. If the leading parent is at home, only this parent gets the message, even
+if both are at home. If only the other one is at home, that parent gets it. If nobody is at home or
+the presence is unknown, both get it. MATHEMARCH only reads whether a person is at home.
+Without assigned persons all configured parent destinations are notified.
+
+### Learning check history
+
+The **Lernkontrollen** tab separates open checks from completed ones.
+A completed check is archived independently of the mutable learning task,
 including its title, decision, mastery observation, comment, reviewer and
 timestamp. It stays visible after task changes and normal fulfillment pruning.
-Existing resolved samples still present in storage appear in the history;
-unknown historical reviewers or times are not invented. Samples already
+Existing resolved checks still present in storage appear in the history;
+unknown historical reviewers or times are not invented. Checks already
 deleted before upgrading cannot be recovered. The history is available only
 to administrators and assigned guardians within MATHEMARCH. Historical
 decisions are records of the review, not additional screen-time penalties.
@@ -612,8 +632,8 @@ a matching future lesson is unavailable, no deadline is guessed.
 
 In the MATHEMARCH sidebar, an administrator can open **Settings** and select
 Companion App, Signal or both for each learner and for the parent group.
-Enter the learner's own international telephone number and, if desired, one
-parent number per line (for example `+491234567890`). Numbers must be unique
+Enter the learner's own international telephone number and, if desired, the
+numbers of the parents (for example `+491234567890`), each with the matching person. Numbers must be unique
 across the configured recipients. A mode using Signal requires saved valid
 numbers and an existing Home Assistant `notify.signal` service. The combined
 mode also requires the corresponding app destination(s).

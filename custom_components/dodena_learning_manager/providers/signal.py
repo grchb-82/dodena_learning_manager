@@ -3,6 +3,7 @@ import re
 
 MODES = ("app", "signal", "both")
 PREFIX = "signal:"
+PERSON = re.compile(r"person\.[a-z0-9_]+")
 PHONE = re.compile(r"\+[1-9][0-9]{6,14}\Z")
 
 
@@ -77,6 +78,13 @@ def parent_signal_targets(config):
             if t.startswith(PREFIX + "parent:") and unique_number(config, t)]
 
 
+def parent_persons(config):
+    """Signal target of every parent -> person entity; empty if nobody was assigned."""
+    people = parent_settings(config).get("people", [])
+    return {t: people[index] if (index := int(t.rsplit(":", 1)[1])) < len(people) else ""
+            for t in parent_signal_targets(config)}
+
+
 def validated_child(data):
     if not isinstance(data, dict) or set(data) != {"mode", "phone"} or data["mode"] not in MODES:
         raise ValueError("Invalid Signal settings")
@@ -90,14 +98,26 @@ def validated_child(data):
 
 
 def validated_parents(data):
-    if (not isinstance(data, dict) or set(data) != {"mode", "phones"}
+    if (not isinstance(data, dict) or set(data) - {"people", "leading"} != {"mode", "phones"}
             or data["mode"] not in MODES or not isinstance(data["phones"], list)
             or len(data["phones"]) > 20):
         raise ValueError("Invalid Signal parent settings")
     phones = [number(value) for value in data["phones"]]
     if len(set(phones)) != len(phones) or (data["mode"] != "app" and not phones):
         raise ValueError("Signal parent recipients must be distinct and explicit")
-    return {"mode": data["mode"], "phones": phones}
+    return {"mode": data["mode"], "phones": phones, **validated_people(data, len(phones))}
+
+
+def validated_people(data, count):
+    """Person of every number, in the same order, and the leading one of them."""
+    people, leading = data.get("people", []), data.get("leading", "")
+    if (not isinstance(people, list) or people and len(people) != count
+            or not all(isinstance(p, str) and (not p or PERSON.fullmatch(p)) for p in people)):
+        raise ValueError("Invalid persons of the parents")
+    known = [p for p in people if p]
+    if len(set(known)) != len(known) or leading and leading not in known:
+        raise ValueError("Every parent needs an own person, and the leading one a number")
+    return {"people": people, "leading": leading}
 
 
 def validate_unique(config):

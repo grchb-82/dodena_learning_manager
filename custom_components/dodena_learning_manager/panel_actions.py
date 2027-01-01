@@ -243,7 +243,7 @@ async def execute(manager,profile,user,action,data,now):
         update_config(manager,profile,{'signal':config})
         return {}
     if action=='save_signal_parents':
-        require_fields(data,('mode','phones'),('mode','phones'))
+        require_fields(data,('mode','phones','people','leading'),('mode','phones'))
         config=validated_parents(data)
         if config['mode']=='both' and not any(target and target != 'notify.signal'
                                               for target in manager.config.get('parents', [])):

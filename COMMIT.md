@@ -1,12 +1,12 @@
 # Commit title
 
-fix: find written homework deadlines and take over checked-off homework (v1.0.1)
+feat: take the vocabulary pace from phase6 and send learning checks to the parent at home (v1.0.2)
 
 # Commit description
 
-- Read deadlines from the homework text, with or without a year, before looking at the timetable.
-- Find the next lesson of a subject by its usual weekdays when the calendar does not contain the assignment day any more.
-- Take over homework that is checked off in the personal To-do list within seconds, also after its deadline or without one.
-- Offer the "Erledigt" button for homework without a personal copy.
-- Add subjects not taken per child; their homework and exams are ignored.
-- Report the time at which the vocabulary was read as an attribute of the planned study time.
+- Take the seconds per card from DODENA phase6 instead of estimating them, and keep the number of cards of a running plan when the pace changes.
+- Define open vocabulary as what is assigned for today, within the recommendation of phase6, the daily limit and the learning time.
+- Report subject, pace, cards learned today and last practice of every collection, and whether the plan of the day is made.
+- Send learning checks by Signal to the leading parent if at home, otherwise to the other one, or to both if nobody is at home.
+- Name the completed task and the steps of the check in the message.
+- Call the weekly samples "Lernkontrollen" everywhere.

@@ -1,14 +1,33 @@
 """Bounded reminders for grade obligations, parent samples and weekly summaries."""
 from datetime import date, timedelta
+import re
 from .fulfillment import options, weekly, phase6_week
 from .providers.screen_time import DAYS, valid_config, weekly_receipt, transfer_blockers
 from .notifications import child_targets, parent_targets, due, settings, format_lines
+from .parent_recipients import check_targets
+
+LISTED = re.compile(r'\[[\d.-]{8,10}\]\s*')  # day on which a school has set a homework
+KINDS = {'homework':'Hausaufgabe','learning':'Lernaufgabe'}
+CHECK_STEPS = ('1. Ist die Aufgabe vollständig?','2. Lass dir eine Aufgabe kurz erklären oder neu lösen.','',
+               'Ergebnis eintragen: MATHEMARCH → Lernkontrollen')
 
 
 def due_reminder(row,today,kind,delay):
     first=date.fromisoformat(row['exam_date'])+timedelta(days=delay)
     last=row.get('last_'+kind)
     return today>=first and (not last or today>=date.fromisoformat(last)+timedelta(days=7))
+
+
+def check_lines(rows,today):
+    """What was done and what the parent shall do now."""
+    lines=[]
+    for row in rows:
+        done=date.fromisoformat(row.get('completed_on') or row['due'])
+        when='Heute' if done==today else f'Am {done:%d.%m.}'
+        kind=KINDS.get(row.get('category'),'Aufgabe')
+        title=LISTED.sub('',row['title']).removeprefix('Lernen: ').removeprefix('Hausaufgabe: ')
+        lines.append(f"{when} erledigt: {kind} {title}")
+    return [*lines,*CHECK_STEPS]
 
 
 async def notify_obligations(manager,now):
@@ -39,10 +58,11 @@ async def notify_obligations(manager,now):
                 for r in parent:r['last_parent']=iso
                 await manager.store.save()
         checks=[(k,c) for k,c in data.get('checks',{}).items() if c['status']=='pending' and not c.get('notified')]
-        if checks and parents:
-            for t in parents:
-                await manager.send_once(iso,'parent_sample:'+profile['id'],t,'MATHEMARCH – Lernkontrolle',
-                    profile['name']+':\n'+format_lines([data['rows'][k]['title']+' – Bearbeitung prüfen, ggf. kurze selbstständige Aufgabe stellen.' for k,c in checks if k in data['rows']],2300),now=now)
+        rows=[data['rows'][k] for k,_ in checks if k in data['rows']]
+        if rows and (recipients:=check_targets(manager)):
+            for t in recipients:
+                await manager.send_once(iso,'parent_sample:'+profile['id'],t,'Lernkontrolle bei '+profile['name'],
+                    format_lines(check_lines(rows,today),2300,bullet=False),now=now)
             for _,c in checks:c['notified']=iso
             await manager.store.save()
         if cfg['weekly_report'] and today.weekday()==0 and parents:

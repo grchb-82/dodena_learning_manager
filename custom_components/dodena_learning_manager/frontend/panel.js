@@ -538,13 +538,13 @@ class MathemarchPanel extends HTMLElement {
       const reviews=d.phase6.plan||[];
       for(const r of recommendations){
         const assigned=reviews.find(p=>p.collection===r.collection);
-        p6.append(line(r.title,`${r.remaining_cards} Tagesziel offen · ${assigned?.cards||0} im Lernplan`));
+        p6.append(line(r.title,`${assigned?.cards||0} offen · phase6 empfiehlt ${r.remaining_cards}`));
       }
       if(reviews.length)p6.append(line('Geplante Wiederholungszeit',minute(Math.ceil(reviews.reduce((n,r)=>n+r.estimated_seconds,0)/60))));
       if(!d.phase6.recommendations_complete)p6.append(empty('Tagesempfehlungen nicht vollständig verfügbar.'));
       else if(!recommendations.some(r=>r.remaining_cards>0))p6.append(empty('Tagesziel erfüllt oder keine Wiederholungen fällig.'));
       if(recommendations.some(r=>r.remaining_cards>(reviews.find(p=>p.collection===r.collection)?.cards||0))){
-        p6.append(empty(d.plan?.rest_day?'Ruhetag – keine zusätzliche Lernaufgabe.':'Offene Wiederholungen außerhalb der heutigen Zuteilung.'));
+        p6.append(empty(d.plan?.rest_day?'Ruhetag – keine zusätzliche Lernaufgabe.':'Mehr passt heute nicht in die Lernzeit. Der Rest wird an den nächsten Tagen eingeteilt.'));
       }
     }
     add(grid,school,tasks,p6);
@@ -944,7 +944,7 @@ class MathemarchPanel extends HTMLElement {
       samples,remind,child,parent,grace,report,exceptions});
     add(c,add(el('div','controls'),label('Schulform',school),label('Niveau',level),label('Klasse (0 = automatisch)',year),label('Minuten-Vorgabe (0 = automatisch)',override),label('Budgetstrategie',strategy),label('Ruhetag',rest),label('Fachniveau (z. B. Mathe=E)',subjects),label('Nicht belegte Fächer (Komma)',untaken),label('Automatisches Budget',adaptive),label('Noten bei Lernplanung berücksichtigen',gradePlanning),label('Bildschirmzeit-Modell',mode)),
       empty('Gewichte zusammen 100 %. Nicht relevante Kategorien werden herausgerechnet; unklare Daten verhindern die automatische Übertragung. Ferien (holiday) sind schulfrei, keine Lernbefreiung; illness/excused sind Lernbefreiungen.'),
-      weightForm,add(el('div','controls'),label('Stichproben pro Woche',samples),label('Notenerinnerungen',remind),label('Kind nach Tagen',child),label('Eltern nach Tagen',parent),label('Frist nach Rückgabe (Tage)',grace),label('Wochenbericht an Eltern',report),label('Ausnahmen: Start;Ende;holiday/illness/excused',exceptions)),
+      weightForm,add(el('div','controls'),label('Lernkontrollen pro Woche',samples),label('Notenerinnerungen',remind),label('Kind nach Tagen',child),label('Eltern nach Tagen',parent),label('Frist nach Rückgabe (Tage)',grace),label('Wochenbericht an Eltern',report),label('Ausnahmen: Start;Ende;holiday/illness/excused',exceptions)),
       this.settingsButton('Lerneinstellungen speichern','save_settings',()=>({
         school_type:school.value,education_level:level.value,grade_planning:gradePlanning.checked,grade_year:settingNumber(year),budget_override:settingNumber(override),budget_strategy:strategy.value,rest_day:rest.value,subject_levels_text:subjects.value,untaken_subjects:untaken.value,
         advanced:{mode:mode.value,weights:Object.fromEntries(Object.entries(weights).map(([k,v])=>[k,settingNumber(v)])),samples:settingNumber(samples),grade_reminders:remind.checked,child_reminder_days:settingNumber(child),parent_reminder_days:settingNumber(parent),grade_grace_days:settingNumber(grace),weekly_report:report.checked,adaptive_budget:adaptive.checked,exceptions:exceptions.value.split('\n').filter(x=>x.trim()).map(x=>{const [start,end,kind]=x.split(';').map(v=>v.trim());return {start,end,kind};})}
@@ -1017,12 +1017,20 @@ class MathemarchPanel extends HTMLElement {
     const phone=input('tel',cfg.phone||'','+49…');
     phone.autocomplete='off';
     phone.maxLength=40;
-    const parents=el('textarea');
-    parents.rows=3;
-    parents.value=(family.phones||[]).join('\n');
+    const persons=[['','– keine –'],...Object.values(this._hass.states).filter(s=>s.entity_id.startsWith('person.'))
+      .map(s=>[s.entity_id,s.attributes.friendly_name||s.entity_id])];
+    const parents=Array.from({length:Math.min(20,Math.max(2,(family.phones||[]).length+1))},(_,i)=>{
+      const number=input('tel',family.phones?.[i]||'','+49…');
+      number.autocomplete='off';
+      number.maxLength=40;
+      return {number,person:select(persons,family.people?.[i]||'')};
+    });
+    const leading=select(persons,family.leading||'');
     const parentChannel=select(modes,family.mode||'app');
     this.trackSettings('save_signal',{channel,phone});
-    this.trackSettings('save_signal_parents',{parentChannel,parents});
+    this.trackSettings('save_signal_parents',{parentChannel,leading,
+      ...Object.fromEntries(parents.flatMap((p,i)=>[['number'+i,p.number],['person'+i,p.person]]))});
+    const entered=()=>parents.filter(p=>p.number.value.trim());
     add(c,empty(settings.signal_available?'Signal-Dienst verfügbar.':'Signal-Dienst notify.signal nicht verfügbar.'),
       empty('Signal versendet Textnachrichten; interaktive Lernfeedback-Schaltflächen benötigen die Companion App. Bei Signal-only sind diese App-Abfragen pausiert.'),
       add(el('div','controls'),label('Kanal für dieses Kind',channel),label('Signal-Telefonnummer',phone)),
@@ -1030,8 +1038,11 @@ class MathemarchPanel extends HTMLElement {
       this.settingsFeedback('save_signal'),
       button('Testnachricht an Kind',()=>this.action('test_signal',{recipient:'child'})),
       empty('Eltern · gemeinsame Einstellungen'),
-      add(el('div','controls'),label('Kanal für Eltern',parentChannel),label('Internationale Telefonnummern, je Zeile eine',parents)),
-      this.settingsButton('Signal für Eltern speichern','save_signal_parents',()=>({mode:parentChannel.value,phones:parents.value.split('\n').map(v=>v.trim()).filter(Boolean)})),
+      add(el('div','controls'),label('Kanal für Eltern',parentChannel)),
+      ...parents.map((p,i)=>add(el('div','controls'),label(`Elternteil ${i+1}: Signal-Telefonnummer`,p.number),label('Person in Home Assistant',p.person))),
+      add(el('div','controls'),label('Führendes Elternteil',leading)),
+      empty('Lernkontrollen bekommt das führende Elternteil, wenn es zu Hause ist, sonst das andere. Ist niemand zu Hause, bekommen sie beide. Ohne Personen gehen sie an alle Eltern.'),
+      this.settingsButton('Signal für Eltern speichern','save_signal_parents',()=>({mode:parentChannel.value,phones:entered().map(p=>p.number.value.trim()),people:entered().map(p=>p.person.value),leading:leading.value})),
       this.settingsFeedback('save_signal_parents'),
       button('Testnachrichten an Eltern',()=>this.action('test_signal',{recipient:'parents'})),
       empty('Testnachrichten verwenden ausschließlich bereits gespeicherte und aktivierte Empfänger (höchstens eine je Minute).'));

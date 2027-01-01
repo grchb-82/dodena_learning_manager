@@ -459,7 +459,7 @@ class LearningManager:
             exam_room = available if any((e.start.date()-today).days <= 7 for e,_ in candidates) else regular
             review_room = min(5,regular,max(0,exam_room-5))
             provisional = plan_phase6(profile,sync.state,today,review_room,
-                                      phase6_slots,phase6_cap,allow_new,commit=False)
+                                      phase6_slots,phase6_cap,allow_new,spent=phase6_spent,commit=False)
             phase6_reserved = phase6_minutes(provisional)
         exam_slots = slots-int(bool(phase6_reserved) and not phase6_continuation)
         exam_available = max(0,available-phase6_reserved)
@@ -543,9 +543,9 @@ class LearningManager:
         review_room = min(regular,max(0,available-exam_minutes),
                           max(phase6_reserved,regular-exam_minutes))
         phase6_plan = plan_phase6(profile,sync.state,today,
-                                 0 if day.rest or uncertain else review_room,
-                                 max(0,phase6_slots-len(allocations)),phase6_cap,
-                                 (allow_new or phase6_recovery) and not relief)
+                                 review_room,
+                                 0 if day.rest or uncertain else max(0,phase6_slots-len(allocations)),phase6_cap,
+                                 (allow_new or phase6_recovery) and not relief,spent=phase6_spent)
         live_exam_ids = {r["exam"] for r in sync.records.values() if not r.get("completed_on")}
         sync.state["missing"] = {k:v for k,v in missing.items() if k in live_exam_ids}
         history = sync.state.setdefault("learning_days",{})

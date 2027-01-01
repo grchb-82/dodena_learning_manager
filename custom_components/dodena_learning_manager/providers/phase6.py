@@ -3,12 +3,13 @@ from copy import deepcopy
 from datetime import date, timedelta
 from importlib import import_module
 from math import ceil, isfinite
-from statistics import median
 from ..models import digest, text
 from ..journal.core import data_for, RETENTION_DAYS
 from ..grades.book import subject_key
 
 DOMAIN = 'dodena_phase6'
+START_SECONDS = 20  # per card, until phase6 has measured the child with this book
+ROUNDING = 1e-6
 
 
 def binding(profile):
@@ -63,6 +64,15 @@ def valid_id(value):
 def number(value, limit=1_000_000):
     if type(value) is not int or not 0 <= value <= limit:
         raise ValueError('Invalid phase6 count')
+    return value
+
+
+def measured_seconds(value):
+    """Learning time of one card as measured by phase6; None if the book was not practiced lately."""
+    if value is None:
+        return None
+    if type(value) not in (int,float) or not isfinite(value) or not 0 < value <= 86400:
+        raise ValueError('Invalid phase6 pace')
     return value
 
 
@@ -189,7 +199,7 @@ def import_snapshot(profile, state, snapshot, today):
     learner = matches[0]
     journal = data_for(state)
     cutoff = today-timedelta(days=journal.get('retention_days',RETENTION_DAYS))
-    updates, recommendations, seen = {}, [], set()
+    updates, recommendations, collections, seen = {}, [], [], set()
     activity_by_book = []
     covered_today = 0
     try:
@@ -238,15 +248,16 @@ def import_snapshot(profile, state, snapshot, today):
             current = rows.get(today)
             if current is not None:
                 covered_today += 1
+            pace = measured_seconds(book.get('seconds_per_card'))
+            collections.append({'title':name,'subject':subject,'seconds_per_card':pace,
+                                'learned_today':cards_of(current) if current else 0,
+                                'seconds_today':current['learning_seconds'] if current else 0,
+                                'last_practiced':last_practice(rows)})
             recommendation = book.get('recommended_today')
             if current is not None and recommendation is not None:
                 remaining = min(number(recommendation),current['open_cards'],max(0,current['target_cards']-current['credited_cards']))
-                ratios = [r['learning_seconds']/sum(r[k] for k in ('regular_cards','test_cards','new_cards'))
-                          for d,r in rows.items() if today-timedelta(days=14) <= d < today and r['learning_seconds'] > 0
-                          and sum(r[k] for k in ('regular_cards','test_cards','new_cards')) > 0]
-                seconds = max(5,min(120,ceil(median(ratios)))) if ratios else 20
                 recommendations.append({'collection':collection_key(cid,oid),'title':name,'subject':subject,
-                                        'remaining_cards':remaining,'seconds_per_card':seconds,
+                                        'remaining_cards':remaining,'seconds_per_card':pace or START_SECONDS,
                                         'credited_cards':current['credited_cards']})
     except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
         return None
@@ -261,17 +272,19 @@ def import_snapshot(profile, state, snapshot, today):
     # Reconcile the offered subset against cumulative completed reviews, not
     # just the (possibly much larger) number of cards still due in phase6.
     by_book = {r['collection']:r for r in recommendations}
-    refreshed = []
+    refreshed, finished = [], previous.get('finished_seconds',0)
     for row in plan:
         book = by_book.get(row['collection'])
         if book:
             credit = book['credited_cards']
             watermark = row.get('credit_watermark',credit)
-            cards = min(max(0,row['cards']-max(0,credit-watermark)),
-                        book['remaining_cards'],row['estimated_seconds']//book['seconds_per_card'])
+            # A new pace changes the estimated time of today's plan, never its number of cards.
+            cards = min(max(0,row['cards']-max(0,credit-watermark)),book['remaining_cards'])
             if cards:
-                refreshed.append({**row,'cards':cards,'estimated_seconds':cards*book['seconds_per_card'],
+                refreshed.append({'planned_cards':row['cards'],'planned_seconds':planned_pace(row),**row,'cards':cards,'estimated_seconds':estimate(cards,book['seconds_per_card']),
                                   'credit_watermark':max(credit,watermark)})
+            else:
+                finished += row.get('planned_cards',row['cards'])*planned_pace(row)
     plan = refreshed
     week = weekly_result(snapshot,learner,today) if books else None
     empty = bool(books) and verified_empty_week(snapshot,learner,today)
@@ -281,7 +294,9 @@ def import_snapshot(profile, state, snapshot, today):
             'recommendations_complete':bool(books) and len(recommendations) == len(books),
             'weekly':week, 'weekly_empty':empty,
             'weekly_days':verified_week_days(activity_by_book,week,empty,today),
-            'recommendations':recommendations,'plan':plan,'initial_plan_pending':initial_pending}
+            'recommendations':recommendations,'collections':collections,'plan':plan,'initial_plan_pending':initial_pending,
+            'planned':bool(plan) or previous.get('planned',False),
+            'spent_before_plan':previous.get('spent_before_plan',0),'finished_seconds':finished}
 
 
 async def refresh(manager, profile, now):
@@ -313,18 +328,54 @@ def reconcile_effort(spent_sessions, state, today):
         spent_sessions['phase6_daily'] = ceil(seconds/60)
 
 
+def cards_of(row):
+    """All reviewed cards of one day."""
+    return sum(row[k] for k in ('regular_cards','test_cards','new_cards'))
+
+
+def last_practice(rows):
+    days = [when for when,row in rows.items() if cards_of(row)]
+    return max(days).isoformat() if days else None
+
+
+def estimate(cards, seconds):
+    return ceil(cards*seconds)
+
+
 def planned_minutes(rows):
     """Round the aggregate estimate up once for shared daily budget accounting."""
     return ceil(sum(r['estimated_seconds'] for r in rows)/60)
 
 
-def plan_remaining(profile,state,today,minutes,slots,session_cap,allow_new,*,commit=True):
-    """Offer bounded daily reviews; a provisional reservation never changes state."""
+def planned_pace(row):
+    """Seconds per card with which a row of today's plan was made."""
+    return row.get('planned_seconds') or row['estimated_seconds']/row['cards']
+
+
+def remaining_seconds(budget_seconds,spent_minutes,info):
+    """Time left for today's plan, counted with the pace with which it was made.
+
+    Somebody who is slower than expected today keeps the cards of the plan: only the
+    time that was planned for the finished ones counts, not the time they really took.
+    """
+    since_plan = max(0,spent_minutes-info.get('spent_before_plan',0))*60
+    finished = info.get('finished_seconds',0)+sum(
+        max(0,r.get('planned_cards',r['cards'])-r['cards'])*planned_pace(r) for r in info.get('plan',[]))
+    return max(0,budget_seconds+since_plan-finished)
+
+
+def plan_remaining(profile,state,today,minutes,slots,session_cap,allow_new,*,spent=0,commit=True):
+    """Offer bounded daily reviews; a provisional reservation never changes state.
+
+    "spent" are the minutes that today's vocabulary has already taken.
+    """
     info = current_state(profile,state,today)
     if info.get('status') != 'available':
         return []
     previous = {r['collection']:r for r in info.get('plan',[])}
     budget_seconds = max(0,min(minutes,session_cap))*60 if slots else 0
+    if slots and not allow_new:
+        budget_seconds = remaining_seconds(budget_seconds,spent,info)
     rows = []
     for row in info.get('recommendations',[]):
         count = row['remaining_cards']
@@ -332,16 +383,21 @@ def plan_remaining(profile,state,today,minutes,slots,session_cap,allow_new,*,com
         if not allow_new:
             # Feedback may reduce work, but never create replacement work.
             count = min(count,prior.get('cards',0))
-        cards = min(count,budget_seconds//row['seconds_per_card'])
+        # Feedback works with the pace of the plan, a new plan with the latest one.
+        keeps = bool(prior) and not allow_new
+        pace = planned_pace(prior) if keeps else row['seconds_per_card']
+        cards = min(count,int(budget_seconds/pace+ROUNDING))
         if cards:
-            estimate = cards*row['seconds_per_card']
-            budget_seconds -= estimate
+            budget_seconds -= cards*pace
             rows.append({'collection':row['collection'],'title':row['title'],'subject':row['subject'],
-                         'cards':cards,'estimated_seconds':estimate,
+                         'cards':cards,'estimated_seconds':estimate(cards,row['seconds_per_card']),
+                         'planned_cards':prior.get('planned_cards',prior['cards']) if keeps else cards,'planned_seconds':pace,
                          'credit_watermark':max(row.get('credited_cards',0),prior.get('credit_watermark',0))})
     if commit:
         info['plan'] = rows
         info['initial_plan_pending'] = False
+        if allow_new:
+            info.update(planned=True,spent_before_plan=spent,finished_seconds=0)
     return rows
 
 
@@ -353,9 +409,10 @@ def planned_lines(profile,state,today):
 
 
 def vocabulary(profile,state,today):
-    """Open cards of today's goal and the part assigned to today's plan, per collection; None without phase6.
+    """Vocabulary that is still open today, per collection; None without phase6.
 
-    The goal respects the daily limit of the collection. Cards beyond it are not open today.
+    Open is what the plan assigns. It never exceeds the recommendation of phase6, the daily
+    limit of the collection or the learning time of the day. Until there is a plan, nothing is assigned.
     """
     if not binding(profile):
         return None
@@ -364,19 +421,19 @@ def vocabulary(profile,state,today):
         return {'vocabulary_complete':False}
     spent = state.get('spent_sessions',{}) if state.get('spent_day') == today.isoformat() else {}
     assigned = {r['collection']:r for r in info.get('plan',[]) if r['cards']}
-    rows, open_seconds = [], 0
-    for book in info.get('recommendations',[]):
-        if not book['remaining_cards']:
-            continue
-        seconds = book['remaining_cards']*book['seconds_per_card']
-        planned = assigned.get(book['collection'],{})
-        open_seconds += seconds
-        rows.append({'title':book['title'],'open':book['remaining_cards'],'open_minutes':ceil(seconds/60),
-                     'cards':planned.get('cards',0),'minutes':ceil(planned.get('estimated_seconds',0)/60)})
+    rows = []
+    for row in assigned.values():
+        needed = ceil(row['estimated_seconds']/60)
+        rows.append({'title':row['title'],'subject':row['subject'],'open':row['cards'],'open_minutes':needed,
+                     'cards':row['cards'],'minutes':needed})
+    minutes = planned_minutes(assigned.values())
     return {'vocabulary':rows,'vocabulary_complete':bool(info.get('recommendations_complete')),
+            'vocabulary_planned':bool(info.get('planned') or assigned),
+            'vocabulary_recommended':sum(r['remaining_cards'] for r in info.get('recommendations',[])),
+            'vocabulary_books':deepcopy(info.get('collections',[])),
             'vocabulary_as_of':info.get('observed_at'),
-            'vocabulary_open_minutes':ceil(open_seconds/60),
-            'vocabulary_minutes':planned_minutes(assigned.values()),
+            'vocabulary_open_minutes':minutes,
+            'vocabulary_minutes':minutes,
             'vocabulary_completed_minutes':spent.get('phase6_daily',0)}
 
 
