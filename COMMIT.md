@@ -1,7 +1,10 @@
 # Commit title
 
-feat: state in the workload message that the child answered "Zu viel" (v1.0.3)
+fix: show whole minutes, and use the name "MATHEMARCH" (v1.0.4)
 
 # Commit description
 
-- Name the reasons in the message about repeated high workload: the days on which the child answered "Zu viel", and the days on which more was due than the learning budget allows.
+- Show learning time in whole minutes, and "< 1 min" for less than one minute; calculations keep the exact time.
+- Let long values wrap within their tile.
+- Use the name "MATHEMARCH" in HACS, in Home Assistant and for messages, and rename the existing entry.
+- Show "MATHEMARCH" with "by DODENA" below it in the sidebar panel, and the date next to "Heute".

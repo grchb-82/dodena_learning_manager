@@ -52,7 +52,7 @@ async def activity(manager, profile, message, *, key="planning_status"):
         if not entity_id:
             return  # Respect disabled/missing diagnostic entity.
         async with asyncio.timeout(5):
-            await hass.services.async_call("logbook","log",{"name":"DODENA MATHEMARCH",
+            await hass.services.async_call("logbook","log",{"name":"MATHEMARCH",
                                             "message":message,"entity_id":entity_id},blocking=True)
     except Exception as exc:
         _LOGGER.debug("Activity unavailable (%s)",type(exc).__name__)

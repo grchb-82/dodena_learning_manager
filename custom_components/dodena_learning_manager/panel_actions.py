@@ -150,7 +150,7 @@ async def test_signal(manager,profile,data,now):
     scope='signal_test:'+now.strftime('%H:%M')
     for target in targets:
         accepted+=bool(await manager.send_once(now.date().isoformat(),scope,target,
-                       'DODENA MATHEMARCH','Dies ist eine Signal-Testnachricht.',now=now))
+                       'MATHEMARCH','Dies ist eine Signal-Testnachricht.',now=now))
     if accepted!=len(targets):
         raise ValueError('Signal service did not confirm every test message')
     return {'accepted':accepted}

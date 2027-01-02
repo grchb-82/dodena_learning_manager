@@ -236,7 +236,7 @@ class FamilyNotificationSensor(SensorEntity):
         self.manager = manager
         device_id = f"{manager.entry.entry_id}_family"
         self._attr_unique_id = f"{device_id}_last_family_notification"
-        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN,device_id)},name="DODENA MATHEMARCH",
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN,device_id)},name="MATHEMARCH",
                                             manufacturer="DODENA",model="MATHEMARCH",sw_version=VERSION)
 
     async def async_update(self):

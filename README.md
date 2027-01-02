@@ -6,11 +6,11 @@ Local, rule-based learning planning for Home Assistant. The integration uses exi
 
 Target platform: Home Assistant Core 2025.12 or newer. Install the WebUntis and/or Schulmanager Online integrations and configure a writable personal To-do list for each child. Local To-do is a suitable choice.
 
-**HACS:** Upload this repository's contents to your own GitHub repository, create release `v1.0.3`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
+**HACS:** Upload this repository's contents to your own GitHub repository, create release `v1.0.4`, then add its URL to HACS as a custom repository of type Integration. Download the integration and restart Home Assistant. The manifest contains the proposed repository URL `https://github.com/grchb-82/dodena_learning_manager`; change the documentation, issue tracker and code owner if you use a different repository.
 
 **Manual installation:** Copy `custom_components/dodena_learning_manager` to the Home Assistant configuration directory under `custom_components/`, then restart.
 
-Go to **Settings → Devices & services → Add integration → DODENA MATHEMARCH**. Configure the parent devices first, select the school system, then create the first child profile. Open the integration's options to add or edit more children. Enter the child name and optional birthday first, then select sources. Options are available in German and English. Generated task and notification content is German in this release.
+Go to **Settings → Devices & services → Add integration → MATHEMARCH**. Configure the parent devices first, select the school system, then create the first child profile. Open the integration's options to add or edit more children. Enter the child name and optional birthday first, then select sources. Options are available in German and English. Generated task and notification content is German in this release.
 
 ## Profile configuration
 
@@ -118,7 +118,7 @@ Feedback is stored locally for 90 days, including on removed profiles while the 
 
 ### Manual planning and source refresh
 
-Use **Developer tools → Actions → DODENA MATHEMARCH: Run learning plan now**, or press **Run learning plan now** on a child device or the **DODENA MATHEMARCH** family device. Direct user calls require administrator access; Home Assistant automations may call the actions as usual.
+Use **Developer tools → Actions → MATHEMARCH: Run learning plan now**, or press **Run learning plan now** on a child device or the **MATHEMARCH** family device. Direct user calls require administrator access; Home Assistant automations may call the actions as usual.
 
 ```yaml
 action: dodena_learning_manager.plan_now
@@ -155,7 +155,7 @@ Retained tasks from temporarily missing exams or unconfirmed previous-phase dele
 
 ## Grade book
 
-Open **Settings → Devices & services → DODENA MATHEMARCH → Configure → Manage grades**, select a child, then add, edit or delete grades, set a target, configure a subject's weighting or open the grade summary for a school year or half. The same grade book is available in **MATHEMARCH → Grades** to administrators and assigned guardians. Learners can read their own grades. Choose grades (1–6, decimal comma/period and +/−) or points (0–100) explicitly. The grade date cannot be in the future. Enter the exam title manually or leave it empty; a new classwork grade is linked to a unique same-day matching exam when available. Otherwise the grade is saved without a link. Other assessment types do not require a calendar entry.
+Open **Settings → Devices & services → MATHEMARCH → Configure → Manage grades**, select a child, then add, edit or delete grades, set a target, configure a subject's weighting or open the grade summary for a school year or half. The same grade book is available in **MATHEMARCH → Grades** to administrators and assigned guardians. Learners can read their own grades. Choose grades (1–6, decimal comma/period and +/−) or points (0–100) explicitly. The grade date cannot be in the future. Enter the exam title manually or leave it empty; a new classwork grade is linked to a unique same-day matching exam when available. Otherwise the grade is saved without a link. Other assessment types do not require a calendar entry.
 
 Default classwork weight is 2; tests, oral work, presentations, practical work and other grades default to 1. Set a per-subject/per-type weight, or override the weight on an individual grade. A weight of 0 resets a subject/type override; target 0 removes the target. Existing grades without an individual override use the current subject/type weight. Averages are weighted per subject; the overall mean gives each graded subject equal weight. These values are estimates, not official report-card grades.
 
@@ -462,7 +462,7 @@ the sidebar for individual confirmation status. A missed Monday does not
 cause a later automatic adjustment. No phase6 data is sent to Family Link;
 only the calculated minute value is written.
 
-The visible integration name is DODENA MATHEMARCH. Keep the existing technical
+The visible integration name is MATHEMARCH. Keep the existing technical
 domain `dodena_learning_manager` and repository path when updating an
 existing installation so its configured profiles, entities, services and
 local journal remain associated.

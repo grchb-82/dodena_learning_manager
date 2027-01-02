@@ -243,7 +243,7 @@ class FamilyFlow(config_entries.ConfigFlow,domain=DOMAIN):
             error=validate_profile(self.hass,self._provider,data,[],self._parents)
             if not error:
                 profile={**data,"id":uuid4().hex,"provider":self._provider}
-                return self.async_create_entry(title="DODENA MATHEMARCH",data={"parents":self._parents,"children":[profile]})
+                return self.async_create_entry(title="MATHEMARCH",data={"parents":self._parents,"children":[profile]})
             errors["base"]=error
         return self.async_show_form(step_id="child",data_schema=profile_schema(self.hass,self._provider,user_input or {},self._identity),errors=errors,description_placeholders=budget_preview(self._identity,user_input or {}))
 

@@ -122,7 +122,7 @@ class FeedbackManager:
         actions = [{"action": f"{PREFIX}{token}_{answer}", "title": label}
                    for answer, label in labels.items()]
         try:
-            await self.manager.api.notify_actions(recipient(profile), "DODENA MATHEMARCH", message, actions, expected=route)
+            await self.manager.api.notify_actions(recipient(profile), "MATHEMARCH", message, actions, expected=route)
         except Exception as exc:
             _LOGGER.warning("Feedback notification not confirmed (%s)", type(exc).__name__)
             # Keep the token if delivery succeeded but the response was lost.

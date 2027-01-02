@@ -22,7 +22,7 @@ const style = `
  .card+.card{margin-top:12px}
  .grid>.card+.card{margin-top:0}
  .card h2{font-size:17px;margin:0 0 12px}
- .metric{font-size:29px;font-weight:650;margin:5px 0}
+ .metric{font-size:29px;font-weight:650;margin:5px 0;overflow-wrap:anywhere}
  .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between;border-top:1px solid var(--divider-color);padding:11px 0}
  .row:first-of-type{border-top:0}
  .row>div{min-width:0;overflow-wrap:anywhere}
@@ -113,8 +113,8 @@ function add(target,...nodes){
   for(const node of nodes)if(node)target.append(node);
   return target;
 }
-function metric(label,value,suffix=''){
-  return add(el('div','card'),el('div','muted',label),el('div','metric',value==null?'—':`${value}${suffix}`));
+function metric(label,value){
+  return add(el('div','card'),el('div','muted',label),el('div','metric',value??'—'));
 }
 function card(title){
   return add(el('section','card'),el('h2','',title));
@@ -163,8 +163,15 @@ function bar(value){
 function percent(value){
   return value==null?'—':`${value} %`;
 }
+// Only the display is rounded; all calculations use the exact time.
 function minute(value){
-  return value==null?'—':`${Number(value).toLocaleString('de-DE',{maximumFractionDigits:2})} min`;
+  if(value==null)return '—';
+  const minutes=Number(value);
+  return minutes>0&&minutes<1?'< 1 min':`${Math.round(minutes).toLocaleString('de-DE')} min`;
+}
+function longDate(iso){
+  const [year,month,day]=iso.split('-').map(Number);
+  return new Date(year,month-1,day).toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'});
 }
 function progressRow(label,value,target=false){
   return add(el('div',`progressrow${target?' target':''}`),el('span','',label),bar(value),el('span','',percent(value)));
@@ -409,7 +416,7 @@ class MathemarchPanel extends HTMLElement {
       bubbles:true,composed:true
     })), 'menu');
     menu.setAttribute('aria-label','Seitenleiste öffnen');
-    const brand=add(el('div','brand'),el('h1','','DODENA MATHEMARCH'),el('div','muted',this.data?this.data.date:'Lernübersicht'));
+    const brand=add(el('div','brand'),el('h1','','MATHEMARCH'),el('div','muted','by DODENA'));
     const reload=button('Aktualisieren',()=>this.load());
     reload.disabled=this.busy;
     add(shell,add(el('header','header'),menu,brand,reload));
@@ -472,7 +479,7 @@ class MathemarchPanel extends HTMLElement {
   }
   overview(root,d){
     const t=d.journal.totals;
-    add(root,el('h2','top',`Heute · ${d.name}`),add(el('div','grid'),metric('Lernbudget',d.plan.budget_minutes,' min'),metric('Erfasst',t.today,' min'),metric('Offene Lernaufgaben',d.plan.confirmed_open_today),metric('Prüfungen',d.plan.upcoming_exams)));
+    add(root,el('h2','top',`Heute, ${longDate(d.date)} · ${d.name}`),add(el('div','grid'),metric('Lernbudget',minute(d.plan.budget_minutes)),metric('Erfasst',minute(t.today)),metric('Offene Lernaufgaben',d.plan.confirmed_open_today),metric('Prüfungen',d.plan.upcoming_exams)));
     if(d.children.length>1){
       const group=card('Familie heute');
       for(const c of d.children)group.append(line(c.name,minute(c.today)));
@@ -551,7 +558,7 @@ class MathemarchPanel extends HTMLElement {
   }
   journal(root,d){
     const j=d.journal;
-    add(root,add(el('div','grid'),metric('Heute',j.totals.today,' min'),metric('Diese Woche',j.totals.week,' min'),metric('Diesen Monat',j.totals.month,' min')));
+    add(root,add(el('div','grid'),metric('Heute',minute(j.totals.today)),metric('Diese Woche',minute(j.totals.week)),metric('Diesen Monat',minute(j.totals.month))));
     const filters=el('div','controls');
     const subjects=j.subjects||[];
     if(this.subject&&!subjects.includes(this.subject))this.subject='';

@@ -10,6 +10,7 @@ from .journal.actions import register as register_journal, unregister as unregis
 
 PLATFORMS = ["sensor", "button"]
 _LOGGER = logging.getLogger(__name__)
+FORMER_TITLES = ("DODENA Learning Manager", "DODENA MATHEMARCH")     # of the entry up to 1.0.3
 
 
 async def async_setup_entry(hass,entry):
@@ -27,8 +28,8 @@ async def async_setup_entry(hass,entry):
         hass.config_entries.async_update_entry(entry, **({"options": updated} if entry.options else {"data": updated}))
     manager=LearningManager(hass,entry,store)
     entry.runtime_data=manager
-    if getattr(entry,"title",None) == "DODENA Learning Manager":
-        hass.config_entries.async_update_entry(entry,title="DODENA MATHEMARCH")
+    if getattr(entry,"title",None) in FORMER_TITLES:
+        hass.config_entries.async_update_entry(entry,title="MATHEMARCH")
     entry.async_on_unload(entry.add_update_listener(_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     register(hass, manager)

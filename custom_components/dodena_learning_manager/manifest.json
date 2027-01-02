@@ -1,6 +1,6 @@
 {
   "domain": "dodena_learning_manager",
-  "name": "DODENA MATHEMARCH",
+  "name": "MATHEMARCH",
   "codeowners": ["@grchb-82"],
   "config_flow": true,
   "documentation": "https://github.com/grchb-82/dodena_learning_manager",
@@ -10,5 +10,5 @@
   "dependencies": ["calendar", "todo", "notify", "frontend", "panel_custom"],
   "after_dependencies": ["mobile_app", "dodena_phase6"],
   "requirements": [],
-  "version": "1.0.3"
+  "version": "1.0.4"
 }
